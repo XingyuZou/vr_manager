@@ -4,12 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-VR Manager — a local video asset manager for VR/equirectangular video. It scans video folders, extracts preview thumbnails using plugin-based analysis (uniform sampling, face detection, motion detection), identifies actors via face recognition, and provides a Vue 3 web UI for browsing.
+VR Manager — a local video asset manager for SBS LR 180 (Side-by-Side Left-Right 180°) equirectangular video. It scans video folders, extracts preview thumbnails using plugin-based analysis, identifies actors via face recognition, and provides a Vue 3 web UI for browsing.
 
 - **Backend**: Python Flask + SQLAlchemy + SQLite (`backend/`)
 - **Frontend**: Vue 3 + Vue Router 4 + Vite 5 (`frontend/`)
 - **ML**: ONNX Runtime DirectML (GPU), YuNet face detection + ArcFace face recognition
 - **Database**: SQLite at `backend/vr_manager.db`, auto-created on first run
+- **Git**: 提交信息使用中文
 
 ## Run commands
 
@@ -26,34 +27,68 @@ npm run build                    # builds to ../backend/static/
 
 ### Video → preview pipeline
 
-1. **`api/folders.py`** receives scan requests → delegates to `Engine.process_folder()`
-2. **`core/engine.py`** `Engine.process_video()` extracts keyframes via FFmpeg (`core/video.py`), downsamples to `detect_width × detect_height`, splits 180° equirect into left/right eye hemispheres (`core/lr180.py` `split_lr180`)
-3. Each loaded **plugin** (`plugins/*/plugin.py`) scores each frame via `score_frame()`, returning `FrameCandidate` lists with confidence, yaw/pitch, and optional `face_embedding`
-4. **`core/selector.py`** `select_best()` picks top candidates per plugin type based on quotas in `config.yaml`
-5. Engine renders selected frames to equirect thumbnails via `equirect_to_rectilinear()`, saves to `preview_dir`
-6. Face plugin clusters embeddings via DBSCAN → assigns actor labels → `_find_matching_actor()` links previews to actors with cosine similarity threshold 0.75
+**Uniform fast path** (current default, face plugin disabled):
+1. `get_keyframe_timestamps()` reads MP4 stss box directly → keyframe time list (~50ms, no ffprobe/decoding)
+2. `pick_evenly()` selects 10 evenly-spaced timestamps, skips t < 0.5s (encoder init black frames)
+3. `FrameCandidate` objects created directly — **no frame extraction, no ML inference**
+4. `render_previews()` extracts full-res frames at selected timestamps via parallel ffmpeg GPU seek, then `equirect_to_rectilinear()` projects to 1920×1080 @ 90° FOV
+
+**Face detection path** (disabled, `face_closeup` commented out in quotas):
+1. Samples `total × face_density` frames (e.g. 30), decodes each at `detect_size`
+2. Runs plugins on each frame → `FrameCandidate` lists with confidence + `face_embedding`
+3. `select_best()` divides timeline into buckets, picks best per quota
+4. Face plugin: YuNet detection → ArcFace embedding → DBSCAN clustering → actor assignment
+
+### Scan queue
+
+All scan requests go through a single `queue.Queue` consumed by a daemon worker thread (`_scan_worker` in `api/folders.py`). This prevents concurrent scan conflicts. Endpoints:
+- `POST /api/folders/<id>/scan` — queue single folder by ID
+- `POST /api/folders/scan` — queue single folder by name (for unscanned folders)
+- `POST /api/folders/scan-all` — queue all folders
+- `GET /api/scan/status` — returns `{active, current, queue[], history[]}`
+- `POST /api/scan/cancel` — cancels current task and clears queue
+
+`_run_scan()` pre-filters already-processed videos via DB query before calling `process_folder(video_paths=new_videos)`, avoiding redundant analysis.
 
 ### Plugin system
 
-Plugins live in `backend/plugins/<name>/plugin.py`, each a class inheriting `PreviewPlugin` (`plugins/base.py`). Engine auto-discovers plugin directories on init. A plugin is loaded only if its `name` appears in `config.yaml` `preview.quotas` (exception: `"uniform"` is always loaded).
+Plugins live in `backend/plugins/<name>/plugin.py`, each inheriting `PreviewPlugin` (`plugins/base.py`). Engine auto-discovers on init. Loaded only if `name` appears in `config.yaml` `preview.quotas` (except `"uniform"` which is always loaded).
 
-Key plugin: **face** (`plugins/face/plugin.py`) — YuNet detection + ArcFace embedding. Models auto-download on first run from GitHub releases if missing.
+**Face plugin** (`plugins/face/plugin.py`) — currently disabled due to accuracy issues. Models auto-downloaded from GitHub on first run: YuNet (detection, ~2.9MB) + ArcFace (embedding, ~166MB). Both gitignored. Without ArcFace, the fallback is raw pixel histograms which cannot distinguish faces.
 
 ### Config system
 
-`backend/config.py` is the shared config module — all code reads config through `get_config()` (not directly from yaml). `update_config()` writes back to `config.yaml` and syncs the Engine singleton's `video_root`/`preview_dir` in real time. Config API at `GET/PUT /api/config`.
+`backend/config.py` — shared config module. `get_config()` returns deep copy; `update_config()` deep-merges, writes `config.yaml`, syncs Engine singleton paths. API: `GET/PUT /api/config`. Settings page at `/settings` in web UI.
+
+Key config sections:
+- `paths` — `video_root`, `preview_dir` (web-configurable)
+- `preview` — `total`, `quotas` (plugin type → count)
+- `render` — `width: 1920`, `height: 1080` (output resolution)
+- `view` — `fov: 90` (rectilinear projection FOV, lower = less edge distortion)
+
+## Web UI routes
+
+| 路由 | 页面 | 说明 |
+|------|------|------|
+| `/` | Home | 所有文件夹（含未扫描），生成预览/删除 |
+| `/folder/:id` | Folder | 视频详情 + 预览图网格，默认展开 |
+| `/tasks` | Tasks | 扫描队列进度，当前任务 + 排队 + 历史 |
+| `/actors` | ActorList | 演员管理 |
+| `/settings` | Settings | 路径 + 渲染参数配置 |
 
 ## Key design details
 
-- **Coordinate system**: yaw 0°=left, 180°=right; pitch 0°=top, 180°=bottom; 90°/90° = straight ahead. Use `core/lr180.py` `pixel_to_angles()` / `angles_to_pixel()` for conversions.
-- **ArcFace model** (`backend/plugins/face/models/arcface.onnx`, ~166 MB) is critical. Without it, face recognition falls back to raw pixel histograms (useless). Auto-downloaded from GitHub on first run. It is gitignored — do not commit it.
-- **DBSCAN clustering** parameters matter: `eps=0.3, metric="cosine"` on L2-normalized ArcFace embeddings. Actor cluster representative is the centroid (mean) of all embeddings in the cluster.
-- **DirectML GPU** — ONNX Runtime uses `DmlExecutionProvider` on Windows. `onnxruntime-directml` in requirements.txt, not the CUDA variant.
-- **Frontend uses hash-based routing** (`createWebHashHistory`), so no server-side URL rewriting needed beyond the Flask catch-all that serves `index.html`.
-- **Database schema** in `backend/models.py`: Folder → Video → Preview → Actor (many-to-many via VideoActor). No DB migrations framework — schema changes applied in `startup_cleanup()` via raw ALTER TABLE.
+- **Coordinate system**: yaw 0°=left, 180°=right; pitch 0°=top, 180°=bottom; 90°/90° = straight ahead. `core/lr180.py` provides `pixel_to_angles()` / `angles_to_pixel()`.
+- **Rectilinear projection**: `equirect_to_rectilinear()` with `cv2.remap` + cached mapping tables. FOV controls horizontal FOV; vertical derived from output aspect ratio. Wide FOV (100°+) causes corner stretching — current default 90°.
+- **ArcFace model** is critical for face recognition. Without it, system falls back to raw pixel histograms (can't distinguish faces). Auto-downloaded, gitignored.
+- **DBSCAN**: `eps=0.3, metric="cosine"` on L2-normalized embeddings. Actor representative = centroid of cluster embeddings.
+- **DirectML GPU**: `DmlExecutionProvider`, not CUDA. `onnxruntime-directml` in requirements.txt.
+- **Frontend hash routing** (`createWebHashHistory`) — no server URL rewriting needed.
+- **DB**: SQLite WAL mode. Schema: Folder → Video → Preview → Actor (many-to-many via VideoActor). No migration framework — `startup_cleanup()` uses raw ALTER TABLE.
+- **`.gitignore`** excludes: `__pycache__/`, `*.pyc`, `vr_manager.db`, `backend/static/`, `node_modules/`, `.vite/`, `previews/`, `*.onnx` (models), `.env*`, `Thumbs.db`
 
 ## VR-specific concepts
 
-- Videos are assumed to be 180° equirectangular (left-right stereo). Each frame is split into left/right eye hemispheres before analysis.
-- `split_lr180(img)` → `(left_hemi, right_hemi)` — plugins receive one hemisphere at a time.
-- Thumbnails are rendered via `equirect_to_rectilinear()` which projects a rectilinear view from the equirect image at a given yaw/pitch/FOV.
+- Videos are SBS LR 180: full frame split into left/right eye hemispheres. `split_lr180(img)` → left hemisphere only.
+- Each hemisphere is 180° equirectangular — 1:1 aspect ratio (e.g. 4096×4096 for 8K source).
+- Thumbnails rendered via `equirect_to_rectilinear()`: rectilinear projection from equirect at given yaw/pitch/FOV.

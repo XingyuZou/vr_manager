@@ -4,6 +4,8 @@ __pycache__/
 
 # SQLite database
 backend/vr_manager.db
+backend/vr_manager.db-shm
+backend/vr_manager.db-wal
 
 # Vite build output
 backend/static/
