@@ -1,18 +1,15 @@
 @echo off
-chcp 65001 >nul
 echo ========================================
-echo   VR Manager - 一键启动
+echo   VR Manager
 echo ========================================
 echo.
-echo [1/2] 启动后端 (Flask :5000)...
-start "VR-Manager-Backend" cmd /c "cd /d %~dp0backend && D:\trae_code\envs\vr_manager\Scripts\python.exe app.py"
+echo Backend :5000 / Frontend Vite
+echo.
 
-echo [2/2] 启动前端 (Vite dev server)...
+start "VR-Manager-Backend" cmd /c "cd /d %~dp0backend && D:\trae_code\envs\vr_manager\Scripts\python.exe app.py"
 start "VR-Manager-Frontend" cmd /c "cd /d %~dp0frontend && npm run dev"
 
+echo Backend : http://localhost:5000
+echo Frontend: http://localhost:5173
 echo.
-echo 后端: http://localhost:5000
-echo 前端: http://localhost:5173  (Vite 默认端口)
-echo.
-echo 按任意键关闭此窗口...
-pause >nul
+pause
