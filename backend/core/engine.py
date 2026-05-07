@@ -102,16 +102,17 @@ class Engine:
             kf_ts = get_keyframe_timestamps(video_path)
             if kf_ts and len(kf_ts) >= total:
                 timestamps = pick_evenly(kf_ts, total)
-                # 跳过视频开头的黑帧（t < 0.5s 的 I 帧往往是编码器初始化黑帧）
-                timestamps = [t for t in timestamps if t > 0.5]
-                while len(timestamps) < total:
-                    next_ts = timestamps[-1] + (duration - timestamps[-1]) / (total - len(timestamps) + 1) if timestamps else duration / total
-                    timestamps.append(min(next_ts, duration - 0.5))
-                    timestamps = sorted(set(timestamps))
+                # 跳过视频首尾的黑帧（编码器初始化/收尾黑帧）
+                timestamps = [t for t in timestamps if 1.0 < t < duration - 1.0]
+                if len(timestamps) < total:
+                    gap = max(duration - 2.0, 0.5) / (total + 1)
+                    offset = min(1.0, duration / 2)
+                    timestamps = [offset + gap * (i + 1) for i in range(total)]
             else:
-                # 退路：关键帧不够，用计算时间戳
-                step = duration / total
-                timestamps = [step * (i + 0.5) for i in range(total)]
+                # 退路：关键帧不够，用计算时间戳，避开首尾1秒
+                gap = max(duration - 2.0, 0.5) / (total + 1)
+                offset = min(1.0, duration / 2)
+                timestamps = [offset + gap * (i + 1) for i in range(total)]
 
             view = self.config.get("view", {})
             default_fov = view.get("fov", 100.0)
