@@ -106,7 +106,16 @@ def cancel_scan():
 
 @folders_bp.route("/scan/status", methods=["GET"])
 def scan_status():
-    return jsonify(_state)
+    # 过滤不可序列化的字段
+    safe = {
+        "active": _state["active"],
+        "current": {k: v for k, v in (_state["current"] or {}).items()
+                    if k not in ("progress_cb",)} if _state["current"] else None,
+        "queue": [{k: v for k, v in t.items() if k not in ("progress_cb",)}
+                   for t in _state["queue"]],
+        "history": _state["history"],
+    }
+    return jsonify(safe)
 
 
 @folders_bp.route("/folders", methods=["GET"])
