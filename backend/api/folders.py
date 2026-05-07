@@ -362,6 +362,7 @@ def _run_scan(folder, session):
             actor_id_map[label] = existing.id
 
     first_uniform_preview_id = None
+    actor_avatar: dict[int, str] = {}
     total_videos = len(all_results)
     processed = 0
 
@@ -437,17 +438,15 @@ def _run_scan(folder, session):
                 else:
                     session.add(VideoActor(video_id=video_id, actor_id=actor_id))
 
-    # 自动设置封面（首张 uniform 预览）
-    if first_uniform_preview_id is not None and not folder.cover_image:
-        folder.cover_image = str(first_uniform_preview_id)
-
-    # 保存演员头像路径
-    for actor_id, avatar_path in actor_avatar.items():
-        actor = session.query(Actor).get(actor_id)
-        if actor and not actor.avatar_path:
-            actor.avatar_path = avatar_path
-
-    session.commit()
+        # 每个视频后提交，释放写锁让其他请求（如设置封面）有机会写入
+        if first_uniform_preview_id is not None and not folder.cover_image:
+            folder.cover_image = str(first_uniform_preview_id)
+        for actor_id, path in actor_avatar.items():
+            actor = session.query(Actor).get(actor_id)
+            if actor and not actor.avatar_path:
+                actor.avatar_path = path
+        actor_avatar.clear()
+        session.commit()
 
 
 def _assign_candidates_to_actors(candidates, actor_map):
