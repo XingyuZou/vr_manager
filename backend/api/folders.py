@@ -387,4 +387,4 @@ def _find_matching_actor(embedding, actor_map, actor_id_map):
             best_sim = sim
             best_actor = actor_id_map.get(label)
 
-    return best_actor if best_sim > 0.6 else None
+    return best_actor if best_sim > 0.75 else None

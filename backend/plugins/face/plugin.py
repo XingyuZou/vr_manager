@@ -16,6 +16,7 @@ from core.lr180 import pixel_to_angles
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "models")
 YUNET_URL = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+ARCFACE_URL = "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/arcface_w600k_r50.onnx"
 # YuNet 输入尺寸
 YUNET_INPUT_W = 640
 YUNET_INPUT_H = 640
@@ -63,6 +64,13 @@ class FacePlugin(PreviewPlugin):
         # 尝试加载 ArcFace 嵌入模型
         self.embed_sess = None
         embed_path = os.path.join(MODEL_DIR, "arcface.onnx")
+        if not os.path.exists(embed_path):
+            print(f"[Face] Downloading ArcFace model to {embed_path}...")
+            try:
+                urllib.request.urlretrieve(ARCFACE_URL, embed_path)
+                print("[Face] ArcFace downloaded.")
+            except Exception as e:
+                print(f"[Face] ArcFace download failed: {e}")
         if os.path.exists(embed_path):
             try:
                 self.embed_sess = ort.InferenceSession(embed_path, providers=providers)
@@ -257,7 +265,7 @@ class FacePlugin(PreviewPlugin):
         norms[norms == 0] = 1.0
         embeddings = embeddings / norms
 
-        clustering = DBSCAN(eps=0.5, min_samples=2, metric="cosine").fit(embeddings)
+        clustering = DBSCAN(eps=0.3, min_samples=2, metric="cosine").fit(embeddings)
         labels = clustering.labels_
 
         actor_groups = {}
@@ -273,8 +281,10 @@ class FacePlugin(PreviewPlugin):
                 }
             actor_groups[label]["embeddings"].append(self.all_embeddings[i][0])
             actor_groups[label]["count"] += 1
-            if actor_groups[label]["sample_embedding"] is None:
-                actor_groups[label]["sample_embedding"] = self.all_embeddings[i][0]
+
+        # 使用聚类质心（均值）作为代表 embedding，比单一样本更稳定
+        for info in actor_groups.values():
+            info["sample_embedding"] = np.mean(info["embeddings"], axis=0)
 
         return list(actor_groups.values())
 

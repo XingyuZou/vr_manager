@@ -9,7 +9,8 @@
       "PowerShell(nvidia-smi *)",
       "PowerShell(D:\\\\trae_code\\\\envs\\\\vr_manager\\\\Scripts\\\\python.exe D:\\\\trae_code\\\\vr_manager\\\\test_face.py)",
       "PowerShell(git *)",
-      "PowerShell(git add *)"
+      "PowerShell(git add *)",
+      "PowerShell(git commit *)"
     ]
   }
 }
