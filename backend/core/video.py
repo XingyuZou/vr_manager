@@ -344,16 +344,23 @@ def _read_mp4_keyframes(filepath: str) -> list[float] | None:
                 count, delta = struct.unpack(">II", f.read(8))
                 stts_entries.append((count, delta))
 
-            # 5. 计算关键帧时间戳
+            # 5. 计算关键帧时间戳（避免逐样本遍历）
+            sorted_kfs = sorted(keyframe_indices)
             timestamps = []
-            sample_idx = 1  # 1-based
-            cumulative_time = 0.0
+            sample_idx = 1
+            cum_time = 0.0
+            kf_pos = 0
+
             for count, delta in stts_entries:
-                for _ in range(int(count)):
-                    if sample_idx in keyframe_indices:
-                        timestamps.append(cumulative_time / timescale)
-                    cumulative_time += delta
-                    sample_idx += 1
+                cnt = int(count)
+                end_sample = sample_idx + cnt
+                # 处理落在此 stts 段内的所有关键帧
+                while kf_pos < len(sorted_kfs) and sorted_kfs[kf_pos] < end_sample:
+                    kf_sample = sorted_kfs[kf_pos]
+                    timestamps.append((cum_time + (kf_sample - sample_idx) * delta) / timescale)
+                    kf_pos += 1
+                cum_time += cnt * delta
+                sample_idx = end_sample
 
             return timestamps if timestamps else None
 

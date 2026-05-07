@@ -196,12 +196,13 @@ class Engine:
         for frame, _, ts in frames:
             ts_to_frame[ts] = frame
 
-        results = []
-        for i, c in enumerate(candidates):
+        # 并行渲染：remap + encode 各自独立，多线程并行
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        def _render_one(i, c):
             full_frame = ts_to_frame.get(c.timestamp)
             if full_frame is None:
-                continue
-
+                return None
             hemisphere = split_lr180(full_frame)
             flat = equirect_to_rectilinear(
                 hemisphere,
@@ -210,12 +211,10 @@ class Engine:
                 pitch=c.pitch,
                 fov=c.fov,
             )
-
             filename = f"{c.type}_{i:02d}_t{c.timestamp:.0f}s.jpg"
             image_path = os.path.join(output_dir, filename)
             cv2.imwrite(image_path, flat)
-
-            results.append({
+            return {
                 "type": c.type,
                 "timestamp": c.timestamp,
                 "image_path": image_path,
@@ -224,7 +223,17 @@ class Engine:
                 "fov": c.fov,
                 "plugin_name": c.type.split("_")[0] if "_" in c.type else "uniform",
                 "face_embedding": c.face_embedding,
-            })
+            }
+
+        results = []
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            futures = {ex.submit(_render_one, i, c): i for i, c in enumerate(candidates)}
+            for f in as_completed(futures):
+                r = f.result()
+                if r:
+                    results.append(r)
+
+        results.sort(key=lambda r: r["timestamp"])
 
         return results
 
