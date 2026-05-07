@@ -8,6 +8,7 @@
       <div class="task-item active">
         <span class="task-name">{{ state.current.name }}</span>
         <span class="task-progress">{{ state.current.progress || '处理中...' }}</span>
+        <button class="btn-cancel" @click="cancel">取消</button>
       </div>
     </div>
 
@@ -57,6 +58,10 @@ async function fetchStatus() {
   } catch (e) { console.error(e) }
 }
 
+async function cancel() {
+  try { await api.cancelScan() } catch (e) { console.error(e) }
+}
+
 function statusLabel(s) {
   return { done: '完成', error: '失败', cancelled: '已取消' }[s] || s
 }
@@ -71,6 +76,8 @@ h3 { font-size: 14px; color: #888; margin-bottom: 8px; }
 .task-item.active { border-color: #4fc3f7; background: #1a2a30; }
 .task-name { flex: 1; }
 .task-progress { color: #4fc3f7; font-size: 13px; }
+.btn-cancel { padding: 4px 12px; background: #f44336; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.btn-cancel:hover { background: #d32f2f; }
 .task-type, .task-time { color: #666; font-size: 12px; }
 .task-status { font-size: 13px; }
 .task-item.done .task-status { color: #66bb6a; }

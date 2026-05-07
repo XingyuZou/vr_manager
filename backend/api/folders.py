@@ -29,9 +29,15 @@ def _scan_worker():
     """单线程消费扫描队列。"""
     global _cancel_flag, _state
     while True:
-        task = _scan_queue.get()
+        try:
+            task = _scan_queue.get(timeout=5)
+        except queue.Empty:
+            continue
+        except Exception:
+            break
         _cancel_flag = False
         _engine.set_cancel_check(lambda: _cancel_flag)
+        _state["queue"] = [t for t in _state["queue"] if t["_id"] != task["_id"]]
         _state["active"] = True
         _state["current"] = task
 
