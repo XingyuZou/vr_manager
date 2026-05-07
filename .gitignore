@@ -30,5 +30,8 @@ Thumbs.db
 # Large ML models (auto-downloaded)
 backend/plugins/face/models/arcface.onnx
 
+# Previews output
+previews/
+
 # Logs
 *.log
