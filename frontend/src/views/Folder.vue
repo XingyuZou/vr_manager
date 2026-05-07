@@ -11,7 +11,7 @@
     <div class="video-list">
       <div v-for="video in folder.videos" :key="video.id" class="video-item">
         <div class="video-header" @click="toggleVideo(video)">
-          <span class="expand-icon">{{ expandedVideo === video.id ? '▼' : '▶' }}</span>
+          <span class="expand-icon">{{ expandedVideos.has(video.id) ? '▼' : '▶' }}</span>
           <div class="video-meta">
             <span class="video-name">{{ video.filename }}</span>
             <span class="video-duration">{{ formatDuration(video.duration) }}</span>
@@ -21,7 +21,7 @@
           </div>
         </div>
 
-        <div v-if="expandedVideo === video.id" class="preview-grid">
+        <div v-if="expandedVideos.has(video.id)" class="preview-grid">
           <div v-for="preview in video.previews" :key="preview.id" class="preview-thumb"
                @click="openLightbox(video, preview)">
             <img :src="getPreviewUrl(preview.id)" loading="lazy" />
@@ -57,12 +57,17 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 const props = defineProps({ id: String })
 const folder = ref({ name: '', videos: [] })
 const scanning = ref(false)
-const expandedVideo = ref(null)
+const expandedVideos = ref(new Set())
 const lightboxVideo = ref(null)
 const lightboxPreview = ref(null)
 const deleteTarget = ref(null)
 
-onMounted(loadFolder)
+onMounted(async () => {
+  await loadFolder()
+  folder.value.videos?.forEach(v => {
+    if (v.preview_count) expandedVideos.value.add(v.id)
+  })
+})
 
 async function loadFolder() {
   try { folder.value = await api.getFolder(props.id) } catch (e) { console.error(e) }
@@ -78,7 +83,11 @@ async function scan() {
 }
 
 function toggleVideo(video) {
-  expandedVideo.value = expandedVideo.value === video.id ? null : video.id
+  if (expandedVideos.value.has(video.id)) {
+    expandedVideos.value.delete(video.id)
+  } else {
+    expandedVideos.value.add(video.id)
+  }
 }
 
 function getPreviewUrl(id) {

@@ -255,7 +255,18 @@ def _run_scan(folder, session):
     import numpy as np
 
     video_files = _engine.scan_folder(folder.name)
-    all_results, actor_map = _engine.process_folder(folder.name)
+
+    # 过滤已处理的视频，避免重复跑分析管道
+    new_videos = []
+    for vp in video_files:
+        existing = session.query(Video).filter(Video.filepath == vp).first()
+        if not existing or not existing.previews:
+            new_videos.append(vp)
+
+    if not new_videos:
+        return
+
+    all_results, actor_map = _engine.process_folder(folder.name, video_paths=new_videos)
 
     # 创建演员记录 + 记录每个 actor 的第一张人脸预览图作为头像
     actor_id_map: dict[int, int] = {}
@@ -281,15 +292,12 @@ def _run_scan(folder, session):
 
         filename = os.path.basename(video_path)
 
-        existing = session.query(Video).filter(Video.filepath == video_path).first()
-        if existing and existing.previews:
-            continue
-
         from core.video import get_video_info
         info = get_video_info(video_path)
         if info["duration"] <= 0:
             continue
 
+        existing = session.query(Video).filter(Video.filepath == video_path).first()
         if existing is None:
             video = Video(
                 folder_id=folder.id,

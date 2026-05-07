@@ -242,12 +242,14 @@ class Engine:
             return self._cancel_check()
         return False
 
-    def process_folder(self, folder_name: str) -> dict[str, list[FrameCandidate]]:
+    def process_folder(self, folder_name: str, video_paths: list[str] = None) -> dict[str, list[FrameCandidate]]:
         """
         处理整个文件夹的所有视频，返回 {video_path: [selected_candidates]}。
         同时运行演员聚类。
+
+        video_paths: 可选，只处理指定的视频路径列表（用于增量扫描跳过已处理的视频）
         """
-        video_files = self.scan_folder(folder_name)
+        video_files = video_paths if video_paths is not None else self.scan_folder(folder_name)
         all_results: dict[str, list[FrameCandidate]] = {}
         face_plugin = self.get_face_plugin()
 
