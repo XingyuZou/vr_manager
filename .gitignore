@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.pyc
+
+# SQLite database
+backend/vr_manager.db
+
+# Vite build output
+backend/static/
+
+# npm
+frontend/node_modules/
+
+# Vite cache
+frontend/.vite/
+
+# Test output
+test_output/
+
+# Environment / secrets
+.env*
+envs/
+venv/
+.venv/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Logs
+*.log

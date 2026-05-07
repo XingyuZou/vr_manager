@@ -1,0 +1,33 @@
+# 缩略图总数
+preview:
+  total: 10
+  quotas:
+    uniform: 6        # 均匀采样
+    face_closeup: 2   # 人脸特写（GPU 加速）
+    # action: 2         # 精彩时刻（seek 模式下相邻帧不可用，待后续修复）
+
+# 默认视角参数（插件可覆盖）
+view:
+  yaw: 90             # 水平中心 0°~180°，90°=正前
+  pitch: 90           # 垂直中心 0°~180°，90°=水平
+  fov: 100            # 视野角度
+  face_fov: 65        # 人脸特写 FOV（face 插件使用）
+
+# 路径
+paths:
+  video_root: "D:\\assets"   # NAS 视频根目录
+  preview_dir: "D:\\vr_manager\\previews"  # SSD 缩略图存储
+
+# GPU
+gpu:
+  enabled: true
+  device_id: 0
+
+# 采样密度
+sample:
+  density: 1.0          # uniform 模式倍数（精确提取，无需冗余）
+  face_density: 3       # 有 face 插件时的倍数（需要冗余供精选）
+
+# 检测分辨率（半球图下采样后送 GPU，降低推理耗时）
+detect_width: 2048
+detect_height: 1024

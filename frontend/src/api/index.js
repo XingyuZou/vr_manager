@@ -1,0 +1,51 @@
+const BASE = '/api'
+
+async function request(url, options = {}) {
+  const res = await fetch(BASE + url, {
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || `HTTP ${res.status}`)
+  }
+  return res.json()
+}
+
+export const api = {
+  // Folders
+  getFolders: () => request('/folders'),
+  getFolder: (id) => request(`/folders/${id}`),
+  deleteFolder: (id) => request(`/folders/${id}`, { method: 'DELETE' }),
+  scanFolder: (id) => request(`/folders/${id}/scan`, { method: 'POST' }),
+  scanAll: () => request('/folders/scan-all', { method: 'POST' }),
+  setCover: (id, coverImage) => request(`/folders/${id}/cover`, {
+    method: 'PUT',
+    body: JSON.stringify({ cover_image: coverImage }),
+  }),
+
+  // Videos
+  getVideo: (id) => request(`/videos/${id}`),
+  deleteVideo: (id) => request(`/videos/${id}`, { method: 'DELETE' }),
+
+  // Previews
+  getPreviewUrl: (id) => `${BASE}/previews/${id}/image`,
+  getCoverUrl: (coverImage) => {
+    if (!coverImage) return ''
+    // cover_image 是 preview ID 数字，直接构造 URL
+    return `${BASE}/previews/${coverImage}/image`
+  },
+
+  // Scan status
+  getScanStatus: () => request('/scan/status'),
+  cancelScan: () => request('/scan/cancel', { method: 'POST' }),
+
+  // Actors
+  getActors: () => request('/actors'),
+  getActorVideos: (id) => request(`/actors/${id}/videos`),
+  getActorAvatarUrl: (id) => `${BASE}/actors/${id}/avatar`,
+  updateActor: (id, data) => request(`/actors/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  }),
+}

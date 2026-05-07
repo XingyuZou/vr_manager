@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(Get-ChildItem -Force -Directory D:\\\\trae_code\\\\vr_manager 2>&1; \"---\"; Get-ChildItem -Force -File D:\\\\trae_code\\\\vr_manager 2>&1)",
+      "PowerShell(Get-ChildItem -Recurse -Name D:\\\\trae_code\\\\vr_manager -Exclude node_modules,.git | ForEach-Object { $_ } | Sort-Object)",
+      "PowerShell(npm *)",
+      "PowerShell(python -m venv D:\\\\trae_code\\\\envs\\\\vr_manager)",
+      "PowerShell(D:\\\\trae_code\\\\envs\\\\vr_manager\\\\Scripts\\\\python.exe -m pip install --upgrade pip; D:\\\\trae_code\\\\envs\\\\vr_manager\\\\Scripts\\\\pip.exe install -r D:\\\\trae_code\\\\vr_manager\\\\backend\\\\requirements.txt)",
+      "PowerShell(nvidia-smi *)",
+      "PowerShell(D:\\\\trae_code\\\\envs\\\\vr_manager\\\\Scripts\\\\python.exe D:\\\\trae_code\\\\vr_manager\\\\test_face.py)",
+      "PowerShell(git *)",
+      "PowerShell(git add *)"
+    ]
+  }
+}
