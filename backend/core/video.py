@@ -203,9 +203,26 @@ def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
-        return None
+        raw = b""
     if len(raw) >= raw_size:
         return (np.frombuffer(raw, dtype=np.uint8).reshape((out_h, out_w, 3)), ts)
+
+    # cuvid 对非标 HEVC 码流可能失败，去掉 -c:v 让 ffmpeg 自动选解码器重试
+    if cuvid:
+        args = ["ffmpeg", "-ss", str(ts), "-i", filepath]
+        if detect_size:
+            args += ["-vf", f"scale={out_w}:{out_h}"]
+        args += ["-vframes", "1", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
+        try:
+            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            raw = proc.stdout.read(raw_size)
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            return None
+        if len(raw) >= raw_size:
+            return (np.frombuffer(raw, dtype=np.uint8).reshape((out_h, out_w, 3)), ts)
     return None
 
 
