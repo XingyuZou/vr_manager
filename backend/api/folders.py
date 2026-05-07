@@ -381,6 +381,7 @@ def _run_scan(folder, session):
 
     for video_path, candidates in all_results.items():
         processed += 1
+        t0 = time.time()
         if _state["active"] and _state["current"]:
             _state["current"]["progress"] = f"{processed}/{total_videos}"
         if not candidates:
@@ -460,6 +461,7 @@ def _run_scan(folder, session):
                 actor.avatar_path = path
         actor_avatar.clear()
         session.commit()
+        print(f"[Engine] {os.path.basename(video_path)}: {processed}/{total_videos} done in {time.time() - t0:.1f}s")
 
 
 def _assign_candidates_to_actors(candidates, actor_map):

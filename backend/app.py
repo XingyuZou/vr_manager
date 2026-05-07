@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from flask import Flask, send_from_directory
 from flask_cors import CORS
 
+import logging
 from db import get_session, get_engine
 from api.folders import folders_bp
 from api.videos import videos_bp
@@ -15,6 +16,9 @@ from api.previews import previews_bp
 from api.actors import actors_bp
 from api.config import config_bp
 from config import load_config, get_config
+
+# 隐藏 API 请求日志，只显示警告和错误
+logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
 
 def startup_cleanup():
