@@ -102,6 +102,12 @@ class Engine:
             kf_ts = get_keyframe_timestamps(video_path)
             if kf_ts and len(kf_ts) >= total:
                 timestamps = pick_evenly(kf_ts, total)
+                # 跳过视频开头的黑帧（t < 0.5s 的 I 帧往往是编码器初始化黑帧）
+                timestamps = [t for t in timestamps if t > 0.5]
+                while len(timestamps) < total:
+                    next_ts = timestamps[-1] + (duration - timestamps[-1]) / (total - len(timestamps) + 1) if timestamps else duration / total
+                    timestamps.append(min(next_ts, duration - 0.5))
+                    timestamps = sorted(set(timestamps))
             else:
                 # 退路：关键帧不够，用计算时间戳
                 step = duration / total

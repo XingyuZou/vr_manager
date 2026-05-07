@@ -7,25 +7,106 @@ from core.engine import Engine
 from sqlalchemy import func
 import os
 import shutil
+import queue
+import threading
+import time
 
 folders_bp = Blueprint("folders", __name__)
 _engine = Engine()
 
-# 全局扫描状态
-_scan_status = {"active": False, "current": "", "progress": ""}
+# 扫描队列 + 统一状态
+_scan_queue = queue.Queue()
+_state = {
+    "active": False,
+    "current": None,    # {"type": "folder"/"all", "name": "...", "progress": "3/10"}
+    "queue": [],        # [{"type":"folder", "name":"XXX"}, ...]
+    "history": [],      # 最近 20 条 [{"name":..., "status":"done"/"error", "time":...}]
+}
 _cancel_flag = False
+
+
+def _scan_worker():
+    """单线程消费扫描队列。"""
+    global _cancel_flag, _state
+    while True:
+        task = _scan_queue.get()
+        _cancel_flag = False
+        _engine.set_cancel_check(lambda: _cancel_flag)
+        _state["active"] = True
+        _state["current"] = task
+
+        session = get_session()
+        try:
+            if task["type"] == "all":
+                _do_scan_all(session, task["progress_cb"])
+            elif task["type"] in ("folder", "folder_name"):
+                folder = _resolve_folder(session, task)
+                if folder:
+                    _run_scan(folder, session)
+                session.commit()
+            task["status"] = "done" if not _cancel_flag else "cancelled"
+        except Exception as e:
+            task["status"] = "error"
+            task["error"] = str(e)
+            session.rollback()
+        finally:
+            session.close()
+
+        _state["active"] = False
+        _state["current"] = None
+        _state["queue"] = [t for t in _state["queue"] if t["_id"] != task["_id"]]
+        _state["history"].insert(0, {
+            "name": task.get("name", task.get("type", "")),
+            "status": task.get("status", "done"),
+            "time": time.strftime("%H:%M:%S"),
+        })
+        if len(_state["history"]) > 20:
+            _state["history"].pop()
+
+
+def _resolve_folder(session, task):
+    """查找或创建 Folder 记录。"""
+    if task["type"] == "folder":
+        return session.query(Folder).get(task["folder_id"])
+    folder_path = os.path.join(_engine.video_root, task["name"])
+    if not os.path.isdir(folder_path):
+        return None
+    folder = session.query(Folder).filter(Folder.name == task["name"]).first()
+    if folder is None:
+        folder = Folder(path=folder_path, name=task["name"])
+        session.add(folder)
+        session.flush()
+    return folder
+
+
+def _do_scan_all(session, progress_cb):
+    """扫描全部：遍历 video_root 下所有子目录。"""
+    video_root = _engine.video_root
+    if not os.path.isdir(video_root):
+        return
+    entries = sorted([e for e in os.listdir(video_root) if os.path.isdir(os.path.join(video_root, e))])
+    for i, entry in enumerate(entries):
+        if _cancel_flag:
+            break
+        task_name = f"全部扫描" if "全部扫描" not in str(progress_cb) else ""
+        progress_cb(f"{i+1}/{len(entries)}", entry)
+        folder = _resolve_folder(session, {"type": "folder_name", "name": entry})
+        if folder:
+            _run_scan(folder, session)
+            session.commit()
 
 
 @folders_bp.route("/scan/cancel", methods=["POST"])
 def cancel_scan():
     global _cancel_flag
     _cancel_flag = True
-    return jsonify({"ok": True, "message": "Cancelling after current video..."})
+    _state["queue"] = []
+    return jsonify({"ok": True, "message": "Cancelling..."})
 
 
 @folders_bp.route("/scan/status", methods=["GET"])
 def scan_status():
-    return jsonify(_scan_status)
+    return jsonify(_state)
 
 
 @folders_bp.route("/folders", methods=["GET"])
@@ -165,75 +246,46 @@ def delete_folder(folder_id):
         session.close()
 
 
+import uuid
+
 @folders_bp.route("/folders/<int:folder_id>/scan", methods=["POST"])
 def scan_folder(folder_id):
-    """触发扫描 + 生成预览图。"""
-    global _cancel_flag, _scan_status
-    _cancel_flag = False
-    _engine.set_cancel_check(lambda: _cancel_flag)
-
+    """触发扫描（入队）。"""
     session = get_session()
     try:
         folder = session.query(Folder).get(folder_id)
         if not folder:
             return jsonify({"error": "Folder not found"}), 404
-
-        _scan_status = {"active": True, "current": folder.name, "progress": ""}
-        _run_scan(folder, session)
-        session.commit()
-
-        if _cancel_flag:
-            _scan_status = {"active": False, "current": "", "progress": "cancelled"}
-            return jsonify({"ok": True, "message": "Scan cancelled"})
-        _scan_status = {"active": False, "current": "", "progress": "done"}
-        return jsonify({"ok": True, "message": "Scan completed"})
-    except Exception as e:
-        _scan_status = {"active": False, "current": "", "progress": ""}
-        session.rollback()
-        return jsonify({"error": str(e)}), 500
+        task = {
+            "_id": uuid.uuid4().hex[:8],
+            "type": "folder", "folder_id": folder_id, "name": folder.name,
+        }
+        _state["queue"].append(task)
+        _scan_queue.put(task)
+        return jsonify({"ok": True, "queued": True})
     finally:
         session.close()
 
 
 @folders_bp.route("/folders/scan", methods=["POST"])
 def scan_folder_by_name():
-    """按文件夹名触发扫描（支持未入库的文件夹）。"""
-    global _cancel_flag, _scan_status
+    """按文件夹名触发扫描（入队，支持未入库的文件夹）。"""
     data = request.get_json(silent=True) or {}
     folder_name = data.get("name", "").strip()
     if not folder_name:
         return jsonify({"error": "Folder name required"}), 400
 
-    _cancel_flag = False
-    _engine.set_cancel_check(lambda: _cancel_flag)
+    folder_path = os.path.join(_engine.video_root, folder_name)
+    if not os.path.isdir(folder_path):
+        return jsonify({"error": f"Folder not found: {folder_name}"}), 404
 
-    session = get_session()
-    try:
-        folder_path = os.path.join(_engine.video_root, folder_name)
-        if not os.path.isdir(folder_path):
-            return jsonify({"error": f"Folder not found: {folder_name}"}), 404
-
-        folder = session.query(Folder).filter(Folder.name == folder_name).first()
-        if folder is None:
-            folder = Folder(path=folder_path, name=folder_name)
-            session.add(folder)
-            session.flush()
-
-        _scan_status = {"active": True, "current": folder.name, "progress": ""}
-        _run_scan(folder, session)
-        session.commit()
-
-        if _cancel_flag:
-            _scan_status = {"active": False, "current": "", "progress": "cancelled"}
-            return jsonify({"ok": True, "id": folder.id, "message": "Scan cancelled"})
-        _scan_status = {"active": False, "current": "", "progress": "done"}
-        return jsonify({"ok": True, "id": folder.id, "message": "Scan completed"})
-    except Exception as e:
-        _scan_status = {"active": False, "current": "", "progress": ""}
-        session.rollback()
-        return jsonify({"error": str(e)}), 500
-    finally:
-        session.close()
+    task = {
+        "_id": uuid.uuid4().hex[:8],
+        "type": "folder_name", "name": folder_name,
+    }
+    _state["queue"].append(task)
+    _scan_queue.put(task)
+    return jsonify({"ok": True, "queued": True})
 
 
 @folders_bp.route("/folders/<int:folder_id>/cover", methods=["PUT"])
@@ -257,57 +309,12 @@ def set_cover(folder_id):
 
 @folders_bp.route("/folders/scan-all", methods=["POST"])
 def scan_all():
-    """启动后台扫描。"""
-    global _cancel_flag, _scan_status
-    if _scan_status["active"]:
-        return jsonify({"ok": False, "error": "Scan already running"}), 409
-
-    _cancel_flag = False
-    _scan_status = {"active": True, "current": "", "progress": "starting"}
-
-    import threading
-    def _bg_scan():
-        global _cancel_flag, _scan_status
-        session = get_session()
-        try:
-            video_root = _engine.video_root
-            if not os.path.isdir(video_root):
-                _scan_status = {"active": False, "current": "", "progress": "error: video_root not found"}
-                return
-
-            entries = sorted(os.listdir(video_root))
-            processed = 0
-
-            for i, entry in enumerate(entries):
-                if _cancel_flag:
-                    break
-                entry_path = os.path.join(video_root, entry)
-                if not os.path.isdir(entry_path):
-                    continue
-
-                _scan_status = {"active": True, "current": entry, "progress": f"{i+1}/{len(entries)}"}
-
-                folder = session.query(Folder).filter(Folder.path == entry_path).first()
-                if folder is None:
-                    folder = Folder(path=entry_path, name=entry)
-                    session.add(folder)
-                    session.flush()
-
-                try:
-                    _run_scan(folder, session)
-                    session.commit()
-                    processed += 1
-                except Exception as e:
-                    print(f"[API] Error scanning {entry}: {e}")
-                    session.rollback()
-
-            _scan_status = {"active": False, "current": "", "progress": f"done:{processed}"}
-            print(f"[API] Background scan complete: {processed} folders")
-        finally:
-            session.close()
-
-    threading.Thread(target=_bg_scan, daemon=True).start()
-    return jsonify({"ok": True, "message": "Scan started"})
+    """扫描全部（入队）。"""
+    task = {"_id": uuid.uuid4().hex[:8], "type": "all", "name": "全部扫描",
+            "progress_cb": lambda p, c: _state.update(current={"type": "all", "name": "全部扫描", "progress": f"{p} {c}"})}
+    _state["queue"].append(task)
+    _scan_queue.put(task)
+    return jsonify({"ok": True, "queued": True})
 
 
 def _run_scan(folder, session):
@@ -346,8 +353,13 @@ def _run_scan(folder, session):
             actor_id_map[label] = existing.id
 
     first_uniform_preview_id = None
+    total_videos = len(all_results)
+    processed = 0
 
     for video_path, candidates in all_results.items():
+        processed += 1
+        if _state["active"] and _state["current"]:
+            _state["current"]["progress"] = f"{processed}/{total_videos}"
         if not candidates:
             continue
 
@@ -457,3 +469,8 @@ def _find_matching_actor(embedding, actor_map, actor_id_map):
             best_actor = actor_id_map.get(label)
 
     return best_actor if best_sim > 0.75 else None
+
+
+# 启动扫描工作线程
+_worker = threading.Thread(target=_scan_worker, daemon=True)
+_worker.start()

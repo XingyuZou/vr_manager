@@ -4,6 +4,7 @@
       <router-link to="/" class="logo">VR Manager</router-link>
       <nav>
         <router-link to="/">主页</router-link>
+        <router-link to="/tasks">任务</router-link>
         <router-link to="/actors">演员</router-link>
         <router-link to="/settings">设置</router-link>
       </nav>

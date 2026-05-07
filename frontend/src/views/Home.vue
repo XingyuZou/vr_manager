@@ -3,15 +3,13 @@
     <div class="toolbar">
       <h2>电影列表</h2>
       <div class="toolbar-actions">
-        <button v-if="scanning" class="btn btn-cancel" @click="cancelScan">取消扫描</button>
-        <button class="btn" @click="scanAll" :disabled="scanning">
-          {{ scanning ? `扫描中... ${scanProgress}` : '扫描全部新视频' }}
-        </button>
+        <router-link to="/tasks" class="btn btn-secondary" v-if="hasActiveTask">查看任务进度</router-link>
+        <button class="btn" @click="scanAll">扫描全部新视频</button>
       </div>
     </div>
     <div class="movie-grid">
       <div v-for="folder in folders" :key="folder.name" class="movie-card-wrapper"
-           :class="{ scanning: processingName === folder.name, unscanned: !folder.scanned }">
+           :class="{ unscanned: !folder.scanned }">
         <div class="movie-card" @click="folder.scanned && $router.push(`/folder/${folder.id}`)">
           <div class="card-cover">
             <img v-if="folder.cover_image" :src="api.getCoverUrl(folder.cover_image)" />
@@ -27,8 +25,8 @@
           </div>
         </div>
         <div class="card-actions">
-          <button class="btn-scan" @click.stop="scanOne(folder)" :disabled="processingName === folder.name">
-            {{ processingName === folder.name ? '处理中...' : '生成预览' }}
+          <button class="btn-scan" @click.stop="scanOne(folder)" :disabled="queuedNames.has(folder.name)">
+            {{ queuedNames.has(folder.name) ? '已加入队列' : '生成预览' }}
           </button>
           <button v-if="folder.scanned" class="btn-delete" @click.stop="confirmDelete(folder)" title="删除文件夹">×</button>
         </div>
@@ -50,75 +48,41 @@ import { api } from '../api/index.js'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const folders = ref([])
-const scanning = ref(false)
-const scanProgress = ref('')
-const processingName = ref(null)
+const queuedNames = ref(new Set())
+const hasActiveTask = ref(false)
 const deleteTarget = ref(null)
 
-onMounted(() => { loadFolders(); checkScanStatus() })
+onMounted(() => { loadFolders(); refreshQueue() })
 
 async function loadFolders() {
   try { folders.value = await api.getFolders() } catch (e) { console.error(e) }
 }
 
-async function checkScanStatus() {
+async function refreshQueue() {
   try {
     const s = await api.getScanStatus()
-    if (s.active) {
-      scanning.value = true
-      scanProgress.value = `${s.progress} ${s.current} (刷新页面查看结果)`
-    }
+    hasActiveTask.value = s.active || (s.queue && s.queue.length > 0)
+    queuedNames.value = new Set((s.queue || []).map(t => t.name).filter(Boolean))
   } catch (e) {}
 }
 
 async function scanOne(folder) {
-  processingName.value = folder.name
+  queuedNames.value.add(folder.name)
   try {
     if (folder.scanned) {
       await api.scanFolder(folder.id)
     } else {
-      const res = await api.scanFolderByName(folder.name)
-      if (res.id) {
-        folder.id = res.id
-        folder.scanned = true
-      }
+      await api.scanFolderByName(folder.name)
     }
-    await loadFolders()
-  } catch (e) { alert(`扫描失败: ${e.message}`) }
-  finally { processingName.value = null }
+  } catch (e) { alert(`提交失败: ${e.message}`); queuedNames.value.delete(folder.name) }
 }
 
 async function scanAll() {
-  scanning.value = true
-  scanProgress.value = '启动后台扫描...'
   try {
-    await api.scanAll()  // 立即返回，扫描在后台线程运行
-    scanProgress.value = '扫描进行中，刷新页面查看结果'
-    // 定时刷新状态
-    const intv = setInterval(async () => {
-      try {
-        const s = await api.getScanStatus()
-        if (!s.active) {
-          clearInterval(intv)
-          scanning.value = false
-          scanProgress.value = ''
-          await loadFolders()
-        } else {
-          scanProgress.value = `${s.progress} ${s.current} (后台运行中...)`
-        }
-      } catch { clearInterval(intv); scanning.value = false }
-    }, 3000)
-  } catch (e) {
-    alert('启动扫描失败: ' + e.message)
-    scanning.value = false
-    scanProgress.value = ''
-  }
-}
-
-async function cancelScan() {
-  try { await api.cancelScan() } catch (e) {}
-  scanning.value = false
-  processingId.value = null
+    await api.scanAll()
+    queuedNames.value.add('__all__')
+    hasActiveTask.value = true
+  } catch (e) { alert(`提交失败: ${e.message}`) }
 }
 
 function confirmDelete(folder) {
@@ -141,11 +105,10 @@ async function doDelete() {
 .btn { padding: 8px 20px; background: #4fc3f7; color: #000; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn:hover:not(:disabled) { background: #81d4fa; }
-.btn-cancel { background: #f44336; color: #fff; }
-.btn-cancel:hover { background: #d32f2f; }
+.btn-secondary { background: #333; color: #4fc3f7; text-decoration: none; display: inline-block; line-height: 1.4; }
+.btn-secondary:hover { background: #444; }
 .movie-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
 .movie-card-wrapper { position: relative; }
-.movie-card-wrapper.scanning { outline: 2px solid #4fc3f7; border-radius: 10px; }
 .movie-card { cursor: pointer; border-radius: 10px; overflow: hidden; background: #1a1a1a; border: 1px solid #2a2a2a; transition: border-color 0.2s; }
 .movie-card:hover { border-color: #4fc3f7; }
 .card-cover { width: 100%; aspect-ratio: 3/4; overflow: hidden; background: #222; }
@@ -160,5 +123,6 @@ async function doDelete() {
 .btn-scan:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-scan:hover:not(:disabled) { background: #4fc3f7; }
 .btn-delete { width: 24px; height: 24px; border: none; border-radius: 50%; background: rgba(0,0,0,0.7); color: #f44336; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.unscanned-hint { color: #f9a825; }
 .empty-state { grid-column: 1 / -1; text-align: center; padding: 60px 20px; color: #666; }
 </style>
