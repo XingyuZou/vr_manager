@@ -180,6 +180,8 @@ class Engine:
         self, video_path: str, candidates: list[FrameCandidate], output_dir: str
     ) -> list[dict]:
         """批量提取全分辨率帧 + 按各自 yaw/pitch/fov 渲染平面图。"""
+        import time as _time
+        _t_total = _time.perf_counter()
         os.makedirs(output_dir, exist_ok=True)
 
         if not candidates:
@@ -191,18 +193,24 @@ class Engine:
 
         # 并行 seek 提取全分辨率帧用于渲染
         timestamps = sorted(set(c.timestamp for c in candidates))
-        print(f"[Engine]   Extracting {len(timestamps)} frames from {os.path.basename(video_path)}...")
+        name = os.path.basename(video_path)
+        _t0 = _time.perf_counter()
+        print(f"[Engine]   Extracting {len(timestamps)} frames from {name}...")
         ts_to_frame = {}
         frames = extract_frames_at_timestamps(video_path, timestamps, detect_size=None)
-        print(f"[Engine]   Extracted {len(frames)} frames")
+        _t_extract = _time.perf_counter() - _t0
+        print(f"[Engine]   Extracted {len(frames)} frames in {_t_extract:.1f}s")
         for frame, _, ts in frames:
             ts_to_frame[ts] = frame
 
+        _t_remap = 0.0
+        _t_write = 0.0
         results = []
         for i, c in enumerate(candidates):
             full_frame = ts_to_frame.get(c.timestamp)
             if full_frame is None:
                 continue
+            _t2 = _time.perf_counter()
             hemisphere = split_lr180(full_frame)
             flat = equirect_to_rectilinear(
                 hemisphere,
@@ -211,9 +219,12 @@ class Engine:
                 pitch=c.pitch,
                 fov=c.fov,
             )
+            _t_remap += _time.perf_counter() - _t2
             filename = f"{c.type}_{i:02d}_t{c.timestamp:.0f}s.jpg"
             image_path = os.path.join(output_dir, filename)
+            _t2 = _time.perf_counter()
             cv2.imwrite(image_path, flat)
+            _t_write += _time.perf_counter() - _t2
             results.append({
                 "type": c.type,
                 "timestamp": c.timestamp,
@@ -225,6 +236,12 @@ class Engine:
                 "face_embedding": c.face_embedding,
             })
 
+        n = len(results)
+        _t_total = _time.perf_counter() - _t_total
+        print(f"[Engine]   Render done: extract={_t_extract:.1f}s, "
+              f"remap={_t_remap:.1f}s ({_t_remap/n*1000:.0f}ms/frame), "
+              f"imwrite={_t_write:.1f}s ({_t_write/n*1000:.0f}ms/frame), "
+              f"total={_t_total:.1f}s")
         return results
 
     def get_face_embeddings(self, candidates: list[FrameCandidate]) -> list[np.ndarray]:

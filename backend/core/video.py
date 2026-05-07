@@ -186,6 +186,8 @@ def stream_frames(filepath: str, interval: float = 2.0,
 
 def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size):
     """提取单帧（供 ThreadPoolExecutor 并行调用）。"""
+    import time as _time
+    _t0 = _time.perf_counter()
     if cuvid:
         args = ["ffmpeg", "-ss", str(ts), "-c:v", cuvid, "-i", filepath]
         if detect_size:
@@ -204,7 +206,10 @@ def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size)
         proc.kill()
         proc.wait()
         raw = b""
+    _t_cuvid = _time.perf_counter() - _t0
     if len(raw) >= raw_size:
+        if _t_cuvid > 1.0:
+            print(f"[Video]   ts={ts:.0f}s: cuvid ok ({_t_cuvid:.1f}s)")
         return (np.frombuffer(raw, dtype=np.uint8).reshape((out_h, out_w, 3)), ts)
 
     # cuvid 对非标 HEVC 码流可能失败，去掉 -c:v 让 ffmpeg 自动选解码器重试
@@ -221,8 +226,11 @@ def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size)
             proc.kill()
             proc.wait()
             return None
+        _t_fallback = _time.perf_counter() - _t0
         if len(raw) >= raw_size:
+            print(f"[Video]   ts={ts:.0f}s: cuvid failed ({_t_cuvid:.2f}s), fallback ok ({_t_fallback:.2f}s)")
             return (np.frombuffer(raw, dtype=np.uint8).reshape((out_h, out_w, 3)), ts)
+        print(f"[Video]   ts={ts:.0f}s: cuvid failed ({_t_cuvid:.2f}s), fallback also failed ({_t_fallback:.2f}s)")
     return None
 
 
@@ -253,10 +261,12 @@ def extract_frames_at_timestamps(
 
     sorted_ts = sorted(timestamps)
 
+    import time as _time
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    # cuvid 解码器可并行 2-3 路，留出 I/O 重叠空间
-    max_workers = 4 if cuvid else 6
+    # 8K HEVC HDD 上单路串行最快，避免 IO/GPU 争抢
+    max_workers = 1 if cuvid else 6
 
+    _t_total = _time.perf_counter()
     results = []
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
         futures = {
@@ -272,6 +282,9 @@ def extract_frames_at_timestamps(
 
     # 按 index 排序恢复原始顺序
     results.sort(key=lambda x: x[1])
+    _t_total = _time.perf_counter() - _t_total
+    print(f"[Video]   Total {len(timestamps)} frames in {_t_total:.1f}s "
+          f"({_t_total/len(timestamps):.1f}s/frame avg, {max_workers} workers)")
 
     out = results
     if len(out) < len(timestamps):
@@ -308,8 +321,23 @@ def _read_mp4_keyframes(filepath: str) -> list[float] | None:
             f.seek(0, os.SEEK_END)
             file_size = f.tell()
 
-            # 1. 找 moov box
-            moov = _read_box(f, b"moov", 0, file_size)
+            # 1. 找 moov box — 尾搜（99% 的 MP4 在末尾），遇 fragmented 再全扫
+            moov = None
+            TAIL = 1_000_000
+            search_start = max(0, file_size - TAIL)
+            f.seek(search_start)
+            tail_data = f.read(min(TAIL, file_size - search_start))
+            idx = tail_data.rfind(b'moov')
+            if idx >= 8:
+                candidate = search_start + idx - 4
+                f.seek(candidate)
+                header = f.read(8)
+                if len(header) == 8:
+                    sz = struct.unpack(">I", header[:4])[0]
+                    if header[4:] == b'moov' and sz >= 8 and candidate + sz <= file_size:
+                        moov = (candidate, sz)
+            if moov is None:
+                moov = _read_box(f, b"moov", 0, file_size)
             if moov is None:
                 return None
             moov_start, moov_size = moov
@@ -331,7 +359,10 @@ def _read_mp4_keyframes(filepath: str) -> list[float] | None:
             if mdhd:
                 f.seek(mdhd[0] + 8)
                 ver = f.read(1)[0]
-                f.seek(mdhd[0] + 8 + 4 if ver == 0 else 8 + 8)
+                # mdhd box layout (after 8-byte header):
+                #   ver(1)+flags(3) + creation(4|8) + modification(4|8) + timescale(4)
+                offset = 20 if ver == 0 else 28
+                f.seek(mdhd[0] + offset)
                 timescale = struct.unpack(">I", f.read(4))[0]
 
             minf = _read_box(f, b"minf", mdia_start + 8, mdia_start + mdia_size)
