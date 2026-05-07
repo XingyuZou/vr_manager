@@ -263,8 +263,8 @@ def extract_frames_at_timestamps(
 
     import time as _time
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    # 8K HEVC HDD 上单路串行最快，避免 IO/GPU 争抢
-    max_workers = 1 if cuvid else 6
+    # cuvid 解码器可并行 2-3 路，留出 I/O 重叠空间
+    max_workers = 4 if cuvid else 6
 
     _t_total = _time.perf_counter()
     results = []

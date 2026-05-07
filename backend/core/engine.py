@@ -105,6 +105,12 @@ class Engine:
                 # 跳过视频首尾的黑帧（编码器初始化/收尾黑帧）
                 timestamps = [t for t in timestamps if 1.0 < t < duration - 1.0]
                 if len(timestamps) < total:
+                    # 过滤后不够：多取关键帧确保全部是 I 帧时间戳（避免非关键帧 seek 慢 10x）
+                    extra_ts = pick_evenly(kf_ts, total * 2)
+                    extra_ts = [t for t in extra_ts if 1.0 < t < duration - 1.0]
+                    timestamps = extra_ts[:total]
+                if len(timestamps) < total:
+                    # 关键帧总量不足：用计算时间戳兜底
                     gap = max(duration - 2.0, 0.5) / (total + 1)
                     offset = min(1.0, duration / 2)
                     timestamps = [offset + gap * (i + 1) for i in range(total)]
