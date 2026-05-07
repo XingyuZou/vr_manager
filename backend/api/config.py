@@ -16,7 +16,7 @@ def update_config_api():
     data = request.get_json(silent=True)
     if not data:
         return jsonify({"error": "No data provided"}), 400
-    allowed = {"paths", "preview", "view", "gpu", "sample", "detect_width", "detect_height"}
+    allowed = {"paths", "preview", "view", "gpu", "sample", "render", "detect_width", "detect_height"}
     filtered = {k: v for k, v in data.items() if k in allowed}
     if not filtered:
         return jsonify({"error": "No valid config keys"}), 400

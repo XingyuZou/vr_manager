@@ -178,6 +178,10 @@ class Engine:
         if not candidates:
             return []
 
+        # 读取渲染尺寸
+        render_cfg = self.config.get("render", {})
+        out_size = (render_cfg.get("width", 1920), render_cfg.get("height", 1080))
+
         # 并行 seek 提取全分辨率帧用于渲染
         timestamps = sorted(set(c.timestamp for c in candidates))
         ts_to_frame = {}
@@ -194,7 +198,7 @@ class Engine:
             hemisphere = split_lr180(full_frame)
             flat = equirect_to_rectilinear(
                 hemisphere,
-                out_size=(640, 640),
+                out_size=out_size,
                 yaw=c.yaw,
                 pitch=c.pitch,
                 fov=c.fov,

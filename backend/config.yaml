@@ -6,8 +6,11 @@ preview:
 view:
   yaw: 90
   pitch: 90
-  fov: 100
+  fov: 90
   face_fov: 65
+render:
+  width: 1920
+  height: 1080
 paths:
   video_root: D:\assets
   preview_dir: D:\trae_code\vr_manager\previews
