@@ -13,7 +13,8 @@ from api.folders import folders_bp
 from api.videos import videos_bp
 from api.previews import previews_bp
 from api.actors import actors_bp
-import yaml
+from api.config import config_bp
+from config import load_config, get_config
 
 
 def startup_cleanup():
@@ -31,9 +32,7 @@ def startup_cleanup():
             session.rollback()
 
         # 加载配置获取路径
-        config_path = os.path.join(os.path.dirname(__file__), "config.yaml")
-        with open(config_path, "r", encoding="utf-8") as f:
-            config = yaml.safe_load(f)
+        config = get_config()
         video_root = os.path.normpath(config["paths"]["video_root"])
 
         from models import Folder, Video, Preview, Actor, VideoActor
@@ -100,6 +99,10 @@ def create_app():
     app.register_blueprint(videos_bp, url_prefix="/api")
     app.register_blueprint(previews_bp, url_prefix="/api")
     app.register_blueprint(actors_bp, url_prefix="/api")
+    app.register_blueprint(config_bp, url_prefix="/api")
+
+    # 启动时加载配置
+    load_config()
 
     # 启动时清理
     startup_cleanup()

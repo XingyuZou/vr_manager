@@ -5,7 +5,6 @@
 import os
 import cv2
 import numpy as np
-import yaml
 from pathlib import Path
 
 from core.candidate import FrameCandidate
@@ -17,11 +16,8 @@ from plugins.base import PreviewPlugin
 
 class Engine:
     def __init__(self, config_path: str = None):
-        if config_path is None:
-            config_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config.yaml")
-
-        with open(config_path, "r", encoding="utf-8") as f:
-            self.config = yaml.safe_load(f)
+        from config import get_config
+        self.config = get_config()
 
         self.video_root = self.config["paths"]["video_root"]
         self.preview_dir = self.config["paths"]["preview_dir"]
