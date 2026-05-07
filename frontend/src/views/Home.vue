@@ -10,28 +10,31 @@
       </div>
     </div>
     <div class="movie-grid">
-      <div v-for="folder in folders" :key="folder.id" class="movie-card-wrapper" :class="{ scanning: processingId === folder.id }">
-        <div class="movie-card" @click="$router.push(`/folder/${folder.id}`)">
+      <div v-for="folder in folders" :key="folder.name" class="movie-card-wrapper"
+           :class="{ scanning: processingName === folder.name, unscanned: !folder.scanned }">
+        <div class="movie-card" @click="folder.scanned && $router.push(`/folder/${folder.id}`)">
           <div class="card-cover">
             <img v-if="folder.cover_image" :src="api.getCoverUrl(folder.cover_image)" />
             <div v-else class="placeholder-cover">
-              <span>{{ folder.video_count }} 个视频</span>
+              <span v-if="folder.scanned">{{ folder.video_count }} 个视频</span>
+              <span v-else>未扫描</span>
             </div>
           </div>
           <div class="card-info">
             <h3>{{ folder.name }}</h3>
-            <p>{{ folder.video_count }} 个视频</p>
+            <p v-if="folder.scanned">{{ folder.video_count }} 个视频</p>
+            <p v-else class="unscanned-hint">点击"生成预览"开始</p>
           </div>
         </div>
         <div class="card-actions">
-          <button class="btn-scan" @click.stop="scanOne(folder)" :disabled="processingId === folder.id">
-            {{ processingId === folder.id ? '处理中...' : '生成预览' }}
+          <button class="btn-scan" @click.stop="scanOne(folder)" :disabled="processingName === folder.name">
+            {{ processingName === folder.name ? '处理中...' : '生成预览' }}
           </button>
-          <button class="btn-delete" @click.stop="confirmDelete(folder)" title="删除文件夹">×</button>
+          <button v-if="folder.scanned" class="btn-delete" @click.stop="confirmDelete(folder)" title="删除文件夹">×</button>
         </div>
       </div>
       <div v-if="folders.length === 0" class="empty-state">
-        暂无电影文件夹。请将视频文件夹放入 NAS 并点击"扫描新视频"。
+        暂无电影文件夹。
       </div>
     </div>
 
@@ -49,7 +52,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 const folders = ref([])
 const scanning = ref(false)
 const scanProgress = ref('')
-const processingId = ref(null)
+const processingName = ref(null)
 const deleteTarget = ref(null)
 
 onMounted(() => { loadFolders(); checkScanStatus() })
@@ -69,12 +72,20 @@ async function checkScanStatus() {
 }
 
 async function scanOne(folder) {
-  processingId.value = folder.id
+  processingName.value = folder.name
   try {
-    await api.scanFolder(folder.id)
+    if (folder.scanned) {
+      await api.scanFolder(folder.id)
+    } else {
+      const res = await api.scanFolderByName(folder.name)
+      if (res.id) {
+        folder.id = res.id
+        folder.scanned = true
+      }
+    }
     await loadFolders()
   } catch (e) { alert(`扫描失败: ${e.message}`) }
-  finally { processingId.value = null }
+  finally { processingName.value = null }
 }
 
 async function scanAll() {

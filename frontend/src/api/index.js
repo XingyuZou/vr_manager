@@ -18,6 +18,7 @@ export const api = {
   getFolder: (id) => request(`/folders/${id}`),
   deleteFolder: (id) => request(`/folders/${id}`, { method: 'DELETE' }),
   scanFolder: (id) => request(`/folders/${id}/scan`, { method: 'POST' }),
+  scanFolderByName: (name) => request('/folders/scan', { method: 'POST', body: JSON.stringify({ name }) }),
   scanAll: () => request('/folders/scan-all', { method: 'POST' }),
   setCover: (id, coverImage) => request(`/folders/${id}/cover`, {
     method: 'PUT',

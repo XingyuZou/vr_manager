@@ -30,22 +30,42 @@ def scan_status():
 
 @folders_bp.route("/folders", methods=["GET"])
 def list_folders():
-    """获取所有电影文件夹列表。"""
+    """获取所有电影文件夹列表（含文件系统中未扫描的）。"""
     session = get_session()
     try:
-        folders = session.query(Folder).order_by(Folder.name).all()
+        # DB 中已有的文件夹
+        db_folders = {f.name: f for f in session.query(Folder).all()}
+
         result = []
-        for f in folders:
-            video_count = session.query(func.count(Video.id)).filter(
-                Video.folder_id == f.id
-            ).scalar()
-            result.append({
-                "id": f.id,
-                "name": f.name,
-                "path": f.path,
-                "cover_image": f.cover_image,
-                "video_count": video_count,
-            })
+        # 遍历文件系统中的目录
+        if os.path.isdir(_engine.video_root):
+            for entry in sorted(os.listdir(_engine.video_root)):
+                entry_path = os.path.join(_engine.video_root, entry)
+                if not os.path.isdir(entry_path):
+                    continue
+
+                db_entry = db_folders.get(entry)
+                if db_entry:
+                    video_count = session.query(func.count(Video.id)).filter(
+                        Video.folder_id == db_entry.id
+                    ).scalar()
+                    result.append({
+                        "id": db_entry.id,
+                        "name": db_entry.name,
+                        "path": db_entry.path,
+                        "cover_image": db_entry.cover_image,
+                        "video_count": video_count,
+                        "scanned": True,
+                    })
+                else:
+                    result.append({
+                        "id": None,
+                        "name": entry,
+                        "path": entry_path,
+                        "cover_image": None,
+                        "video_count": 0,
+                        "scanned": False,
+                    })
         return jsonify(result)
     finally:
         session.close()
@@ -167,6 +187,47 @@ def scan_folder(folder_id):
             return jsonify({"ok": True, "message": "Scan cancelled"})
         _scan_status = {"active": False, "current": "", "progress": "done"}
         return jsonify({"ok": True, "message": "Scan completed"})
+    except Exception as e:
+        _scan_status = {"active": False, "current": "", "progress": ""}
+        session.rollback()
+        return jsonify({"error": str(e)}), 500
+    finally:
+        session.close()
+
+
+@folders_bp.route("/folders/scan", methods=["POST"])
+def scan_folder_by_name():
+    """按文件夹名触发扫描（支持未入库的文件夹）。"""
+    global _cancel_flag, _scan_status
+    data = request.get_json(silent=True) or {}
+    folder_name = data.get("name", "").strip()
+    if not folder_name:
+        return jsonify({"error": "Folder name required"}), 400
+
+    _cancel_flag = False
+    _engine.set_cancel_check(lambda: _cancel_flag)
+
+    session = get_session()
+    try:
+        folder_path = os.path.join(_engine.video_root, folder_name)
+        if not os.path.isdir(folder_path):
+            return jsonify({"error": f"Folder not found: {folder_name}"}), 404
+
+        folder = session.query(Folder).filter(Folder.name == folder_name).first()
+        if folder is None:
+            folder = Folder(path=folder_path, name=folder_name)
+            session.add(folder)
+            session.flush()
+
+        _scan_status = {"active": True, "current": folder.name, "progress": ""}
+        _run_scan(folder, session)
+        session.commit()
+
+        if _cancel_flag:
+            _scan_status = {"active": False, "current": "", "progress": "cancelled"}
+            return jsonify({"ok": True, "id": folder.id, "message": "Scan cancelled"})
+        _scan_status = {"active": False, "current": "", "progress": "done"}
+        return jsonify({"ok": True, "id": folder.id, "message": "Scan completed"})
     except Exception as e:
         _scan_status = {"active": False, "current": "", "progress": ""}
         session.rollback()
