@@ -196,9 +196,14 @@ def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size)
             args += ["-vf", f"scale={out_w}:{out_h}"]
     args += ["-vframes", "1", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
 
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    raw = proc.stdout.read(raw_size)
-    proc.terminate()
+    try:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        raw = proc.stdout.read(raw_size)
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        return None
     if len(raw) >= raw_size:
         return (np.frombuffer(raw, dtype=np.uint8).reshape((out_h, out_w, 3)), ts)
     return None
