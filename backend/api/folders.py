@@ -343,7 +343,14 @@ def _run_scan(folder, session):
     new_videos = []
     for vp in video_files:
         existing = session.query(Video).filter(Video.filepath == vp).first()
-        if not existing or not existing.previews:
+        # 跳过已处理的视频：DB 有记录 AND 至少一张预览图文件存在
+        skip = False
+        if existing and existing.previews:
+            for p in existing.previews:
+                if os.path.isfile(p.image_path):
+                    skip = True
+                    break
+        if not skip:
             new_videos.append(vp)
 
     if not new_videos:
