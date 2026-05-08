@@ -1,94 +1,87 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
-## Project overview
-
-VR Manager — a local video asset manager for SBS LR 180 (Side-by-Side Left-Right 180°) equirectangular video. It scans video folders, extracts preview thumbnails using plugin-based analysis, identifies actors via face recognition, and provides a Vue 3 web UI for browsing.
+VR Manager — local SBS LR 180° VR video asset manager with face recognition.
 
 - **Backend**: Python Flask + SQLAlchemy + SQLite (`backend/`)
-- **Frontend**: Vue 3 + Vue Router 4 + Vite 5 (`frontend/`)
-- **ML**: ONNX Runtime DirectML (GPU), YuNet face detection + ArcFace face recognition
-- **Database**: SQLite at `backend/vr_manager.db`, auto-created on first run
-- **Git**: 提交信息使用中文，根据 `git diff --stat` 和实际改动内容生成 comment，不要用预设的笼统描述
+- **Frontend**: Vue 3 + Vue Router 4 + Vite 5 + Three.js (`frontend/`)
+- **ML**: ONNX Runtime DirectML (GPU): YuNet detection + ArcFace 512-dim embedding + HDBSCAN clustering
+- **Python venv**: `D:\trae_code\envs\vr_manager\`
+- **Git**: 提交信息使用中文，根据 `git diff --stat` 和实际改动内容生成 comment
 
 ## Run commands
 
 ```bash
-# Backend (from backend/)
-python app.py                    # starts on http://0.0.0.0:5000
+# Backend
+source d:/trae_code/envs/vr_manager/Scripts/activate
+cd backend && python app.py          # http://0.0.0.0:5000
 
-# Frontend dev (from frontend/)
-npm run dev                      # Vite dev server
-npm run build                    # builds to ../backend/static/
+# Frontend dev/build
+cd frontend && npm run dev           # Vite dev server
+cd frontend && npm run build         # → ../backend/static/
 ```
 
 ## Architecture
 
-### Video → preview pipeline
+### Preview generation pipeline
 
-**Uniform fast path** (current default, face plugin disabled):
-1. `get_keyframe_timestamps()` reads MP4 stss box directly → keyframe time list (~50ms, no ffprobe/decoding)
-2. `pick_evenly()` selects 10 evenly-spaced timestamps, skips t < 0.5s (encoder init black frames)
-3. `FrameCandidate` objects created directly — **no frame extraction, no ML inference**
-4. `render_previews()` extracts full-res frames at selected timestamps via parallel ffmpeg GPU seek, then `equirect_to_rectilinear()` projects to 1920×1080 @ 90° FOV
+Two paths, selected per-video based on `face_scan.enabled` config:
 
-**Face detection path** (disabled, `face_closeup` commented out in quotas):
-1. Samples `total × face_density` frames (e.g. 30), decodes each at `detect_size`
-2. Runs plugins on each frame → `FrameCandidate` lists with confidence + `face_embedding`
-3. `select_best()` divides timeline into buckets, picks best per quota
-4. Face plugin: YuNet detection → ArcFace embedding → DBSCAN clustering → actor assignment
+**Uniform fast path** (face disabled): MP4 stss box direct read → pick 10 keyframe timestamps → no ML inference → parallel ffmpeg seek → `equirect_to_rectilinear()` render at 1920×1080/90° FOV.
+
+**Face detection path** (face enabled): Sample 30 frames → full-res decode → YuNet on 180° equirect hemisphere → FOV=45° rectilinear face projection → ArcFace 512-dim embedding → HDBSCAN clustering with same-frame must-not-link constraint. No face preview images rendered (detect + cluster only). Uniform previews rendered as normal.
+
+Key design: `face_closeup` quota removed. `face_scan.enabled` boolean toggle in Settings. Face plugin loads/unloads on config change (hot-reload via `config.py`).
+
+### Actor system
+
+- **FolderActor**: actors linked to folders (one movie = one folder), not individual videos
+- **ActorReference**: multiple stored embeddings per confirmed actor for multi-shot matching
+- **Matching**: confirmed actors match via ActorReference (>0.8 cosine) → DBSCAN candidates (>0.75) → unmatched faces go to HDBSCAN for new actor discovery
+- **Naming**: user renames "演员A" → confirmed → centroid saved as first ActorReference. Future matches auto-linked
+- **Avatars**: best-confidence face crop from HDBSCAN cluster, stored in `avatars/` (gitignored)
 
 ### Scan queue
 
-All scan requests go through a single `queue.Queue` consumed by a daemon worker thread (`_scan_worker` in `api/folders.py`). This prevents concurrent scan conflicts. Endpoints:
-- `POST /api/folders/<id>/scan` — queue single folder by ID
-- `POST /api/folders/scan` — queue single folder by name (for unscanned folders)
-- `POST /api/folders/scan-all` — queue all folders
-- `GET /api/scan/status` — returns `{active, current, queue[], history[]}`
-- `POST /api/scan/cancel` — cancels current task and clears queue
+Single `queue.Queue` + daemon thread (`_scan_worker`). Endpoints:
+- `POST /api/folders/<id>/scan` — single folder
+- `POST /api/folders/scan` — by name
+- `POST /api/folders/scan-all` — all folders
+- `GET /api/scan/status` / `POST /api/scan/cancel`
 
-`_run_scan()` pre-filters already-processed videos via DB query before calling `process_folder(video_paths=new_videos)`, avoiding redundant analysis.
+Phase display on Tasks page: `uniform → face → clustering`. Cancel triggers `ScanCancelled` exception → `finally` cleanup (session rollback, executor shutdown, embedding clear).
+
+Already-processed videos skip uniform re-render. Rename detection via duration+file_size match preserves previews and actor tags.
 
 ### Plugin system
 
-Plugins live in `backend/plugins/<name>/plugin.py`, each inheriting `PreviewPlugin` (`plugins/base.py`). Engine auto-discovers on init. Loaded only if `name` appears in `config.yaml` `preview.quotas` (except `"uniform"` which is always loaded).
-
-**Face plugin** (`plugins/face/plugin.py`) — currently disabled due to accuracy issues. Models auto-downloaded from GitHub on first run: YuNet (detection, ~2.9MB) + ArcFace (embedding, ~166MB). Both gitignored. Without ArcFace, the fallback is raw pixel histograms which cannot distinguish faces.
+`backend/plugins/<name>/plugin.py` inheriting `PreviewPlugin`. Auto-discovered. Loaded if name in `preview.quotas` (except `"uniform"` always loaded). Also loaded if `face_scan.enabled` and name is `"face_closeup"`.
 
 ### Config system
 
-`backend/config.py` — shared config module. `get_config()` returns deep copy; `update_config()` deep-merges, writes `config.yaml`, syncs Engine singleton paths. API: `GET/PUT /api/config`. Settings page at `/settings` in web UI.
+- `config.example.yaml` — git tracked (template)
+- `config.yaml` — gitignored, auto-copied from example on first run
+- `GET/PUT /api/config` → Settings page; `update_config()` deep-merges and hot-reloads Engine
 
-Key config sections:
-- `paths` — `video_root`, `preview_dir` (web-configurable)
-- `preview` — `total`, `quotas` (plugin type → count)
-- `render` — `width: 1920`, `height: 1080` (output resolution)
-- `view` — `fov: 90` (rectilinear projection FOV, lower = less edge distortion)
+## Frontend features
 
-## Web UI routes
+- **Preview editor**: Three.js sphere + PerspectiveCamera for real-time GPU rectilinear projection. Mouse drag/scroll/keyboard adjust yaw/pitch/FOV, backend re-renders on save
+- **Search + Sort**: real-time folder name filter + name/date sorting (persisted in sessionStorage)
+- **番号 extraction**: regex from folder names (`DSVR-1702-A` → `DSVR-1702`), displayed on cards
+- **Disk usage**: header bar shows `shutil.disk_usage` of video_root with progress bar
+- **Folder cleanup**: dropdown menu per folder (clear previews / clear actors), deletes orphan actors + avatar files
 
-| 路由 | 页面 | 说明 |
-|------|------|------|
-| `/` | Home | 所有文件夹（含未扫描），生成预览/删除 |
-| `/folder/:id` | Folder | 视频详情 + 预览图网格，默认展开 |
-| `/tasks` | Tasks | 扫描队列进度，当前任务 + 排队 + 历史 |
-| `/actors` | ActorList | 演员管理 |
-| `/settings` | Settings | 路径 + 渲染参数配置 |
+## VR-specific
 
-## Key design details
+- SBS LR 180: `split_lr180(img)` → left eye 180° equirect hemisphere (1:1 aspect, e.g. 4096×4096)
+- Coordinate system: yaw 0°=left, 90°=center, 180°=right; pitch 0°=top, 90°=horizontal, 180°=bottom
+- `equirect_to_rectilinear()`: `cv2.remap` with cached mapping tables. FOV is horizontal field of view
 
-- **Coordinate system**: yaw 0°=left, 180°=right; pitch 0°=top, 180°=bottom; 90°/90° = straight ahead. `core/lr180.py` provides `pixel_to_angles()` / `angles_to_pixel()`.
-- **Rectilinear projection**: `equirect_to_rectilinear()` with `cv2.remap` + cached mapping tables. FOV controls horizontal FOV; vertical derived from output aspect ratio. Wide FOV (100°+) causes corner stretching — current default 90°.
-- **ArcFace model** is critical for face recognition. Without it, system falls back to raw pixel histograms (can't distinguish faces). Auto-downloaded, gitignored.
-- **DBSCAN**: `eps=0.3, metric="cosine"` on L2-normalized embeddings. Actor representative = centroid of cluster embeddings.
-- **DirectML GPU**: `DmlExecutionProvider`, not CUDA. `onnxruntime-directml` in requirements.txt.
-- **Frontend hash routing** (`createWebHashHistory`) — no server URL rewriting needed.
-- **DB**: SQLite WAL mode. Schema: Folder → Video → Preview → Actor (many-to-many via VideoActor). No migration framework — `startup_cleanup()` uses raw ALTER TABLE.
-- **`.gitignore`** excludes: `__pycache__/`, `*.pyc`, `vr_manager.db`, `backend/static/`, `node_modules/`, `.vite/`, `previews/`, `*.onnx` (models), `.env*`, `Thumbs.db`
+## Non-obvious gotchas
 
-## VR-specific concepts
-
-- Videos are SBS LR 180: full frame split into left/right eye hemispheres. `split_lr180(img)` → left hemisphere only.
-- Each hemisphere is 180° equirectangular — 1:1 aspect ratio (e.g. 4096×4096 for 8K source).
-- Thumbnails rendered via `equirect_to_rectilinear()`: rectilinear projection from equirect at given yaw/pitch/FOV.
+- **Three.js vs backend FOV**: backend uses horizontal FOV, `THREE.PerspectiveCamera` uses vertical FOV. Must convert via `hFovToVFov()` in Lightbox.vue
+- **Face crop projection**: faces extracted from equirect must go through `equirect_to_rectilinear(FOV=45°)` before ArcFace — raw equirect crops are distorted at edges and kill embedding quality
+- **Config not auto-loaded on face_scan toggle**: `config.py` hot-reloads Engine plugins when `face_scan` key changes
+- **Orphan cleanup at startup**: actors with NEITHER VideoActor NOR FolderActor are deleted
+- **`subprocess.run(text=True)` must specify `encoding="utf-8"`** on Windows to avoid GBK decode errors on non-ASCII paths
+- **`cv2.imwrite` doesn't support Unicode paths on Windows** — use `cv2.imencode` + Python `open()` instead
+- **Three.js `SphereGeometry` parameters**: 6th param is `phiLength` (vertical), 8th is `thetaLength` (horizontal). Half-sphere needs `thetaLength=PI` and `rotation.y=PI` to face the default camera
