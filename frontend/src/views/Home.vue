@@ -17,7 +17,7 @@
       <div v-for="folder in sortedFolders" :key="folder.name" class="movie-card-wrapper"
            :class="{ unscanned: !folder.scanned }">
         <div class="movie-card" @click="folder.scanned && $router.push(`/folder/${folder.id}`)">
-          <div class="card-cover">
+          <div class="card-cover" :style="{ aspectRatio: coverAspectRatio }">
             <img v-if="folder.cover_image" :src="api.getCoverUrl(folder.cover_image)" />
             <div v-else class="placeholder-cover">
               <span v-if="folder.scanned">{{ folder.video_count }} 个视频</span>
@@ -58,6 +58,9 @@ const sortKey = ref(sessionStorage.getItem('homeSortKey') || 'name-asc')
 const queuedNames = ref(new Set())
 const hasActiveTask = ref(false)
 const deleteTarget = ref(null)
+const renderWidth = ref(1920)
+const renderHeight = ref(1080)
+const coverAspectRatio = computed(() => `${renderWidth.value} / ${renderHeight.value}`)
 
 const sortedFolders = computed(() => {
   const list = [...folders.value]
@@ -81,6 +84,10 @@ onBeforeUnmount(() => {
 
 onMounted(async () => {
   const savedY = sessionStorage.getItem('homeScrollY')
+  api.getConfig().then(c => {
+    if (c?.render?.width) renderWidth.value = c.render.width
+    if (c?.render?.height) renderHeight.value = c.render.height
+  }).catch(() => {})
   await loadFolders()
   refreshQueue()
   if (savedY) {
@@ -149,7 +156,7 @@ async function doDelete() {
 .movie-card-wrapper { position: relative; }
 .movie-card { cursor: pointer; border-radius: 10px; overflow: hidden; background: #1a1a1a; border: 1px solid #2a2a2a; transition: border-color 0.2s; }
 .movie-card:hover { border-color: #4fc3f7; }
-.card-cover { width: 100%; aspect-ratio: 3/4; overflow: hidden; background: #222; }
+.card-cover { width: 100%; overflow: hidden; background: #222; }
 .card-cover img { width: 100%; height: 100%; object-fit: cover; }
 .placeholder-cover { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #666; font-size: 14px; }
 .card-info { padding: 12px; }
