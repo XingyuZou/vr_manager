@@ -125,8 +125,8 @@ function clampParams() {
 function updateCamera() {
   if (!camera) return
   camera.rotation.set(
-    -(currentPitch.value - 90) * Math.PI / 180,
-    (currentYaw.value - 90) * Math.PI / 180,
+    (currentPitch.value - 90) * Math.PI / 180,
+    -(currentYaw.value - 90) * Math.PI / 180,
     0
   )
   camera.fov = currentFov.value
@@ -160,17 +160,18 @@ async function enterEditMode() {
     (tex) => {
       // Size canvas to match output aspect ratio (16:9 default)
       const maxW = Math.min(window.innerWidth * 0.85, 1920)
-      const maxH = Math.min(window.innerHeight * 0.8, 1080)
+      const maxH = Math.min(window.innerHeight * 0.55, 1080)
       const aspect = 16 / 9
       let w = maxW, h = maxW / aspect
       if (h > maxH) { h = maxH; w = h * aspect }
       renderer.setSize(w, h, false)
 
       // Build scene
-      const geo = new THREE.SphereGeometry(1, 64, 32, 0, Math.PI)
+      const geo = new THREE.SphereGeometry(1, 64, 32, 0, Math.PI, 0, Math.PI)
       tex.colorSpace = THREE.SRGBColorSpace
       const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide })
       sphere = new THREE.Mesh(geo, mat)
+      sphere.rotation.y = Math.PI
       scene.add(sphere)
 
       camera = new THREE.PerspectiveCamera(currentFov.value, aspect, 0.1, 10)
