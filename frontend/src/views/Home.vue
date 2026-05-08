@@ -61,7 +61,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, inject } from 'vue'
 import { api } from '../api/index.js'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
@@ -71,6 +71,7 @@ const sortKey = ref(sessionStorage.getItem('homeSortKey') || 'name-asc')
 const queuedNames = ref(new Set())
 const hasActiveTask = ref(false)
 const deleteTarget = ref(null)
+const refreshDisk = inject('refreshDisk', () => {})
 const openMenu = ref(null)
 function toggleMenu(name) { openMenu.value = openMenu.value === name ? null : name }
 const renderWidth = ref(1920)
@@ -169,6 +170,7 @@ async function doDelete() {
     await api.deleteFolder(deleteTarget.value.id)
     deleteTarget.value = null
     await loadFolders()
+    refreshDisk()
   } catch (e) { alert('删除失败: ' + e.message) }
 }
 </script>

@@ -48,6 +48,9 @@ export const api = {
   getScanStatus: () => request('/scan/status'),
   cancelScan: () => request('/scan/cancel', { method: 'POST' }),
 
+  // Disk usage
+  getDiskUsage: () => request('/disk-usage'),
+
   // Config
   getConfig: () => request('/config'),
   updateConfig: (data) => request('/config', { method: 'PUT', body: JSON.stringify(data) }),

@@ -431,6 +431,22 @@ def clear_actors(folder_id):
         session.close()
 
 
+@folders_bp.route("/disk-usage", methods=["GET"])
+def disk_usage():
+    """返回 video_root 所在磁盘的使用情况。"""
+    import shutil as _shutil
+    try:
+        usage = _shutil.disk_usage(_engine.video_root)
+        return jsonify({
+            "total": usage.total,
+            "used": usage.used,
+            "free": usage.free,
+            "percent": round(usage.used / usage.total * 100, 1),
+        })
+    except Exception:
+        return jsonify({"total": 0, "used": 0, "free": 0, "percent": 0})
+
+
 @folders_bp.route("/folders/scan-all", methods=["POST"])
 def scan_all():
     """扫描全部（入队）。"""
