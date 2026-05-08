@@ -349,6 +349,58 @@ def _run_scan(folder, session):
         if not skip:
             new_videos.append(vp)
 
+    # --- 改名检测：匹配已失效的 DB 记录到新出现的视频文件 ---
+    # 找出此文件夹中文件已不存在的 DB 记录
+    stale_records = session.query(Video).filter(
+        Video.folder_id == folder.id
+    ).all()
+    stale_records = [v for v in stale_records if not os.path.isfile(v.filepath)]
+
+    if stale_records and new_videos:
+        from core.video import get_video_info
+        # 对每个新视频获取元数据（带缓存，不重复读磁盘）
+        new_video_infos = {}
+        for vp in new_videos:
+            info = get_video_info(vp)
+            if info["duration"] > 0 and info["file_size"] > 0:
+                new_video_infos[vp] = info
+
+        for sv in stale_records:
+            if sv.duration <= 0 or sv.file_size <= 0:
+                continue
+            matched = None
+            for vp, info in new_video_infos.items():
+                if info["duration"] == sv.duration and info["file_size"] == sv.file_size:
+                    matched = vp
+                    break
+            if matched:
+                old_filename = sv.filename
+                new_filename = os.path.basename(matched)
+                # 迁移磁盘上的预览目录
+                old_preview_dir = os.path.join(
+                    _engine.preview_dir, folder.name,
+                    os.path.splitext(old_filename)[0]
+                )
+                new_preview_dir = os.path.join(
+                    _engine.preview_dir, folder.name,
+                    os.path.splitext(new_filename)[0]
+                )
+                if os.path.isdir(old_preview_dir):
+                    shutil.move(old_preview_dir, new_preview_dir)
+                # 更新 DB：视频记录路径 + 预览图路径
+                old_path_prefix = os.path.join(folder.name, os.path.splitext(old_filename)[0])
+                new_path_prefix = os.path.join(folder.name, os.path.splitext(new_filename)[0])
+                for p in sv.previews:
+                    p.image_path = p.image_path.replace(old_path_prefix, new_path_prefix)
+                sv.filepath = matched
+                sv.filename = new_filename
+                new_videos.remove(matched)
+                del new_video_infos[matched]
+                print(f"[Rename] Detected: {old_filename} -> {new_filename}")
+            else:
+                session.delete(sv)
+        session.commit()
+
     if not new_videos:
         return
 
