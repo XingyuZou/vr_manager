@@ -61,28 +61,35 @@ def get_hemisphere(preview_id):
 @previews_bp.route("/previews/<int:preview_id>/re-render", methods=["POST"])
 def re_render_preview(preview_id):
     """用新的 yaw/pitch/fov 重新渲染并覆盖预览图。"""
+    print(f"[ReRender] Request for preview {preview_id}")
     session = get_session()
     try:
         preview = session.query(Preview).get(preview_id)
         if not preview:
+            print(f"[ReRender] Preview {preview_id} not found")
             return jsonify({"error": "Preview not found"}), 404
 
         data = request.get_json()
         if not data:
+            print(f"[ReRender] Invalid JSON")
             return jsonify({"error": "Invalid JSON"}), 400
 
         yaw = float(data.get("yaw", preview.yaw))
         pitch = float(data.get("pitch", preview.pitch))
         fov = float(data.get("fov", preview.fov))
+        print(f"[ReRender] yaw={yaw} pitch={pitch} fov={fov}")
 
         video = preview.video
         if not video:
+            print(f"[ReRender] No video for preview {preview_id}")
             return jsonify({"error": "Video not found"}), 404
 
         from core.video import extract_frames_at_timestamps
         from core.lr180 import split_lr180, equirect_to_rectilinear
 
+        print(f"[ReRender] Extracting frame: filepath={video.filepath} ts={preview.timestamp}")
         frames = extract_frames_at_timestamps(video.filepath, [preview.timestamp], detect_size=None)
+        print(f"[ReRender] Got {len(frames)} frames")
         if not frames:
             return jsonify({"error": "Failed to extract frame"}), 500
 
@@ -95,14 +102,22 @@ def re_render_preview(preview_id):
 
         ret, buf = cv2.imencode(os.path.splitext(preview.image_path)[1], flat)
         if ret:
+            print(f"[ReRender] Writing {len(buf)} bytes to {preview.image_path}")
             with open(preview.image_path, "wb") as _f:
                 _f.write(buf.tobytes())
+            print(f"[ReRender] Write OK")
+        else:
+            print(f"[ReRender] imencode failed")
 
         preview.yaw = yaw
         preview.pitch = pitch
         preview.fov = fov
         session.commit()
+        print(f"[ReRender] DB updated, done")
 
         return jsonify({"ok": True})
+    except Exception as e:
+        print(f"[ReRender] Error: {e}")
+        raise
     finally:
         session.close()

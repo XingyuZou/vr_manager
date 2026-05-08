@@ -73,7 +73,11 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'navigate', 'coverSet'])
 
-const imageUrl = computed(() => api.getPreviewUrl(props.preview.id))
+const imageVersion = ref(0)
+const imageUrl = computed(() => {
+  const base = api.getPreviewUrl(props.preview.id)
+  return imageVersion.value ? `${base}?v=${imageVersion.value}` : base
+})
 const currentIndex = computed(() => props.allPreviews.findIndex(p => p.id === props.preview.id))
 
 // --- Cover ---
@@ -122,14 +126,18 @@ function clampParams() {
   currentFov.value = Math.max(30, Math.min(150, currentFov.value))
 }
 
+function hFovToVFov(hFov, aspect) {
+  return 2 * Math.atan(Math.tan(hFov * Math.PI / 360) / aspect) * 180 / Math.PI
+}
+
 function updateCamera() {
   if (!camera) return
   camera.rotation.set(
-    (currentPitch.value - 90) * Math.PI / 180,
+    -(currentPitch.value - 90) * Math.PI / 180,
     -(currentYaw.value - 90) * Math.PI / 180,
     0
   )
-  camera.fov = currentFov.value
+  camera.fov = hFovToVFov(currentFov.value, camera.aspect)
   camera.updateProjectionMatrix()
   renderer.render(scene, camera)
 }
@@ -172,9 +180,10 @@ async function enterEditMode() {
       const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide })
       sphere = new THREE.Mesh(geo, mat)
       sphere.rotation.y = Math.PI
+      sphere.scale.x = -1
       scene.add(sphere)
 
-      camera = new THREE.PerspectiveCamera(currentFov.value, aspect, 0.1, 10)
+      camera = new THREE.PerspectiveCamera(hFovToVFov(currentFov.value, aspect), aspect, 0.1, 10)
       camera.position.set(0, 0, 0)
       updateCamera()
 
@@ -220,13 +229,14 @@ function cancelEdit() {
 }
 
 async function saveEdit() {
-  exitEditMode()
   try {
     await api.reRenderPreview(props.preview.id, {
       yaw: currentYaw.value,
       pitch: currentPitch.value,
       fov: currentFov.value,
     })
+    imageVersion.value++
+    exitEditMode()
     emit('coverSet')
   } catch (e) { alert('保存失败: ' + e.message) }
 }
@@ -252,7 +262,7 @@ function onDragMove(e) {
   const dx = e.clientX - lastX
   const dy = e.clientY - lastY
   currentYaw.value -= dx * sensitivity
-  currentPitch.value += dy * sensitivity
+  currentPitch.value -= dy * sensitivity
   clampParams()
   updateCamera()
   lastX = e.clientX
