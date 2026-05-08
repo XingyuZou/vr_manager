@@ -79,6 +79,23 @@ def startup_cleanup():
                     if not os.listdir(item_path):
                         os.rmdir(item_path)
 
+        # 清理孤立的 metadata 封面（无对应文件夹的番号封面）
+        from api.folders import extract_video_code
+        meta_dir = os.path.join(os.path.dirname(preview_dir), "metadata")
+        covers_dir = os.path.join(meta_dir, "covers")
+        if os.path.isdir(covers_dir):
+            known_codes = set()
+            for folder in session.query(Folder).all():
+                code = folder.video_code or extract_video_code(folder.name)
+                if code:
+                    known_codes.add(code)
+            for fname in os.listdir(covers_dir):
+                code = os.path.splitext(fname)[0]
+                if code not in known_codes:
+                    orphan = os.path.join(covers_dir, fname)
+                    print(f"[Cleanup] Removing orphan cover: {orphan}")
+                    os.remove(orphan)
+
         session.commit()
         print("[Cleanup] Startup cleanup completed.")
     except Exception as e:

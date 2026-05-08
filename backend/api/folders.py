@@ -7,6 +7,7 @@ from core.engine import Engine, ScanCancelled
 from sqlalchemy import func
 import os
 import json
+import shutil
 import queue
 import threading
 import time
@@ -289,6 +290,14 @@ def delete_folder(folder_id):
         preview_dir = os.path.join(_engine.preview_dir, folder.name)
         if os.path.isdir(preview_dir):
             shutil.rmtree(preview_dir, ignore_errors=True)
+
+        # 删除封面图（番号唯一，演员头像不删——可能被其他文件夹引用）
+        code = folder.video_code or extract_video_code(folder.name)
+        if code:
+            meta_dir = os.path.join(os.path.dirname(_engine.preview_dir), "metadata")
+            cover_file = os.path.join(meta_dir, "covers", f"{code}.jpg")
+            if os.path.isfile(cover_file):
+                os.remove(cover_file)
 
         # 删除数据库记录
         session.delete(folder)
