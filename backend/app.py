@@ -28,6 +28,7 @@ def startup_cleanup():
         from sqlalchemy import text
         migrations = [
             "ALTER TABLE folders ADD COLUMN video_code VARCHAR",
+            "ALTER TABLE folders ADD COLUMN stash_meta TEXT",
         ]
         for m in migrations:
             try:
@@ -102,6 +103,12 @@ def create_app():
     @app.route("/")
     def index():
         return send_from_directory(app.static_folder, "index.html")
+
+    @app.route("/metadata/<path:path>")
+    def serve_metadata(path):
+        config = get_config()
+        meta_dir = os.path.join(os.path.dirname(config["paths"]["preview_dir"]), "metadata")
+        return send_from_directory(meta_dir, path)
 
     @app.route("/<path:path>")
     def static_files(path):

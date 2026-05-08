@@ -18,3 +18,6 @@ sample:
   density: 1.0
 detect_width: 2048
 detect_height: 1024
+stashdb:
+  api_key: ""
+  endpoint: "https://stashdb.org/graphql"

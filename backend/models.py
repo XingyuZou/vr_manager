@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
 from sqlalchemy.orm import declarative_base, relationship
 from datetime import datetime, timezone
 
@@ -13,6 +13,7 @@ class Folder(Base):
     name = Column(String, nullable=False)
     cover_image = Column(String, nullable=True)
     video_code = Column(String, nullable=True)
+    stash_meta = Column(Text, nullable=True)  # JSON: StashDB 元数据
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc),
                         onupdate=lambda: datetime.now(timezone.utc))

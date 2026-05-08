@@ -6,6 +6,7 @@ from models import Folder, Video, Preview
 from core.engine import Engine, ScanCancelled
 from sqlalchemy import func
 import os
+import json
 import queue
 import threading
 import time
@@ -24,7 +25,7 @@ def extract_video_code(name: str) -> str | None:
     if not m:
         return None
     prefix = m.group(1).upper()
-    number = str(int(m.group(2)))  # 去前导零
+    number = m.group(2)  # 保留原始格式（含前导零）
     return f"{prefix}-{number}"
 
 folders_bp = Blueprint("folders", __name__)
@@ -70,6 +71,8 @@ def _scan_worker():
         try:
             if task["type"] == "all":
                 _do_scan_all(session, task["progress_cb"])
+            elif task["type"] == "fetch_meta":
+                _do_fetch_all_metadata(session)
             elif task["type"] in ("folder", "folder_name"):
                 folder = _resolve_folder(session, task)
                 if folder:
@@ -172,6 +175,12 @@ def list_folders():
                     video_count = session.query(func.count(Video.id)).filter(
                         Video.folder_id == db_entry.id
                     ).scalar()
+                    meta = None
+                    if db_entry.stash_meta:
+                        try:
+                            meta = json.loads(db_entry.stash_meta)
+                        except Exception:
+                            pass
                     result.append({
                         "id": db_entry.id,
                         "name": db_entry.name,
@@ -181,6 +190,7 @@ def list_folders():
                         "video_count": video_count,
                         "scanned": True,
                         "mtime": mtime,
+                        "metadata": meta,
                     })
                 else:
                     result.append({
@@ -237,12 +247,19 @@ def get_folder(folder_id):
                 "preview_types": preview_types,
             })
 
+        meta = None
+        if folder.stash_meta:
+            try:
+                meta = json.loads(folder.stash_meta)
+            except Exception:
+                pass
         return jsonify({
             "id": folder.id,
             "name": folder.name,
             "path": folder.path,
             "cover_image": folder.cover_image,
             "videos": videos_data,
+            "metadata": meta,
         })
     finally:
         session.close()
@@ -372,6 +389,46 @@ def clear_previews(folder_id):
         session.close()
 
 
+@folders_bp.route("/folders/fetch-all-metadata", methods=["POST"])
+def fetch_all_metadata():
+    """入队批量拉取元数据（异步，可取消）。"""
+    task = {"_id": uuid.uuid4().hex[:8], "type": "fetch_meta", "name": "拉取元数据"}
+    _state["queue"].append(task)
+    _scan_queue.put(task)
+    return jsonify({"ok": True, "queued": True})
+
+
+def _do_fetch_all_metadata(session):
+    """批量拉取所有缺少元数据的文件夹。"""
+    from core.stashdb import fetch_scene, clear_cache
+    import time as _time
+
+    folders = session.query(Folder).all()
+    targets = []
+    for f in folders:
+        code = f.video_code or extract_video_code(f.name)
+        if code and not f.stash_meta:
+            targets.append((f, code))
+
+    if not targets:
+        return
+
+    total = len(targets)
+    for i, (folder, code) in enumerate(targets):
+        if _cancel_flag:
+            break
+        _state["current"]["phase"] = "metadata"
+        _state["current"]["progress"] = f"{i + 1}/{total}: {folder.name}"
+        clear_cache()
+        fps = [v.filepath for v in folder.videos if os.path.isfile(v.filepath)]
+        meta = fetch_scene(code, filepaths=fps)
+        if meta:
+            folder.stash_meta = json.dumps(meta, ensure_ascii=False)
+        session.commit()
+        if i < total - 1:
+            _time.sleep(2)
+
+
 @folders_bp.route("/disk-usage", methods=["GET"])
 def disk_usage():
     """返回 video_root 所在磁盘的使用情况。"""
@@ -386,6 +443,33 @@ def disk_usage():
         })
     except Exception:
         return jsonify({"total": 0, "used": 0, "free": 0, "percent": 0})
+
+
+@folders_bp.route("/folders/<int:folder_id>/fetch-metadata", methods=["POST"])
+def fetch_metadata(folder_id):
+    """从 StashDB 拉取元数据并保存到本地。"""
+    session = get_session()
+    try:
+        folder = session.query(Folder).get(folder_id)
+        if not folder:
+            return jsonify({"error": "Folder not found"}), 404
+
+        code = folder.video_code or extract_video_code(folder.name)
+        if not code:
+            return jsonify({"error": f"No video code in '{folder.name}'"}), 400
+
+        from core.stashdb import fetch_scene, clear_cache
+        clear_cache()
+        fps = [v.filepath for v in folder.videos if os.path.isfile(v.filepath)]
+        metadata = fetch_scene(code, filepaths=fps)
+        if metadata is None:
+            return jsonify({"error": f"Not found on StashDB: {code}"}), 404
+
+        folder.stash_meta = json.dumps(metadata, ensure_ascii=False)
+        session.commit()
+        return jsonify({"ok": True, "metadata": metadata})
+    finally:
+        session.close()
 
 
 @folders_bp.route("/folders/scan-all", methods=["POST"])
@@ -479,8 +563,7 @@ def _run_scan(folder, session):
     skip_uniform = has_uniform and not new_videos
 
     # 补全已有文件夹的番号
-    if not folder.video_code:
-        folder.video_code = extract_video_code(folder.name)
+    folder.video_code = extract_video_code(folder.name)
 
     # Uniform 渲染管线（仅新视频）
     if new_videos:

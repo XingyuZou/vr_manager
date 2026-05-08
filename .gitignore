@@ -31,6 +31,7 @@ Thumbs.db
 
 # Previews output
 previews/
+metadata/
 
 # Logs
 *.log

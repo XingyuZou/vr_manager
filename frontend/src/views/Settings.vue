@@ -31,6 +31,13 @@
         <span class="hint">水平视野角度，90° 为标准视角，值越小畸变越少</span>
       </div>
 
+      <h3>StashDB</h3>
+      <div class="form-group">
+        <label for="api_key">API Key</label>
+        <input id="api_key" v-model="form.stashdb_api_key" type="text" />
+        <span class="hint">在 stashdb.org 注册后获取 API key，用于按番号拉取演员/封面信息</span>
+      </div>
+
       <div class="form-actions">
         <button type="submit" :disabled="saving">{{ saving ? '保存中...' : '保存' }}</button>
         <span v-if="msg" :class="msgType">{{ msg }}</span>
@@ -49,6 +56,7 @@ const form = ref({
   render_width: 1920,
   render_height: 1080,
   view_fov: 90,
+  stashdb_api_key: '',
 })
 const saving = ref(false)
 const msg = ref('')
@@ -62,6 +70,7 @@ onMounted(async () => {
     form.value.render_width = config.render?.width || 1920
     form.value.render_height = config.render?.height || 1080
     form.value.view_fov = config.view?.fov || 90
+    form.value.stashdb_api_key = config.stashdb?.api_key || ''
   } catch (e) {
     msg.value = '加载配置失败: ' + e.message
     msgType.value = 'error'
@@ -83,6 +92,9 @@ async function save() {
       },
       view: {
         fov: form.value.view_fov,
+      },
+      stashdb: {
+        api_key: form.value.stashdb_api_key,
       },
     })
     msg.value = '保存成功'

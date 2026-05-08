@@ -10,6 +10,28 @@
       </button>
     </div>
 
+    <div v-if="folder.metadata" class="meta-section">
+      <img v-if="folder.metadata.cover" :src="api.getMetadataUrl(folder.metadata.cover)" class="meta-cover" />
+      <div class="meta-info">
+        <h3 v-if="folder.metadata.title">{{ folder.metadata.title }}</h3>
+        <p v-if="folder.metadata.studio || folder.metadata.date" class="meta-sub">
+          {{ folder.metadata.studio }} {{ folder.metadata.date }}
+        </p>
+        <div v-if="folder.metadata.performers?.length" class="meta-performers">
+          <div v-for="p in folder.metadata.performers" :key="p.name" class="meta-performer">
+            <img v-if="folder.metadata.avatars?.[p.name]"
+                 :src="api.getMetadataUrl(folder.metadata.avatars[p.name])" class="meta-avatar" />
+            <div>
+              <div class="meta-perf-name">{{ p.name }}</div>
+              <div v-if="p.aliases?.length" class="meta-perf-aliases">
+                {{ p.aliases.slice(0, 5).join(' / ') }}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="video-list">
       <div v-for="video in folder.videos" :key="video.id" class="video-item">
         <div class="video-header" @click="toggleVideo(video)">
@@ -153,6 +175,15 @@ async function doDeleteVideo() {
 </script>
 
 <style scoped>
+.meta-section { display: flex; gap: 20px; padding: 16px; border: 1px solid #2a2a2a; border-radius: 10px; background: #1a1a1a; margin-bottom: 20px; }
+.meta-cover { width: 200px; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
+.meta-info h3 { font-size: 16px; margin: 0 0 4px; }
+.meta-sub { font-size: 13px; color: #888; margin: 0 0 10px; }
+.meta-performers { display: flex; flex-wrap: wrap; gap: 12px; }
+.meta-performer { display: flex; align-items: center; gap: 6px; }
+.meta-avatar { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
+.meta-perf-name { font-size: 14px; }
+.meta-perf-aliases { font-size: 11px; color: #666; margin-top: 2px; }
 .toolbar { display: flex; align-items: center; gap: 16px; position: sticky; top: 48px; z-index: 50; background: #0f0f0f; padding-bottom: 12px; margin-bottom: 16px; }
 .toolbar h2 { font-size: 20px; flex: 1; }
 .back-btn { background: none; border: 1px solid #444; color: #ccc; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 14px; }

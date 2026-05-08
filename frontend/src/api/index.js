@@ -25,6 +25,14 @@ export const api = {
     body: JSON.stringify({ cover_image: coverImage }),
   }),
   clearPreviews: (id) => request(`/folders/${id}/clear-previews`, { method: 'POST' }),
+  fetchMetadata: (id) => request(`/folders/${id}/fetch-metadata`, { method: 'POST' }),
+  fetchAllMetadata: () => request('/folders/fetch-all-metadata', { method: 'POST' }),
+  getMetadataUrl: (localPath) => {
+    if (!localPath) return ''
+    const rel = localPath.replace(/\\/g, '/')
+    const idx = rel.indexOf('metadata/')
+    return idx >= 0 ? '/' + rel.slice(idx) : ''
+  },
 
   // Videos
   getVideo: (id) => request(`/videos/${id}`),

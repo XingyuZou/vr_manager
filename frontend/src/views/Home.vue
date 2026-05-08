@@ -12,6 +12,7 @@
         </select>
         <router-link to="/tasks" class="btn btn-secondary" v-if="hasActiveTask">查看任务进度</router-link>
         <button class="btn" @click="scanAll">扫描全部新视频</button>
+        <button class="btn btn-secondary" @click="fetchAllMeta">拉取元数据</button>
       </div>
     </div>
     <div class="movie-grid">
@@ -30,7 +31,9 @@
             <p v-if="folder.video_code" class="card-code">{{ folder.video_code }}</p>
             <p v-if="folder.scanned">{{ folder.video_count }} 个视频</p>
             <p v-else class="unscanned-hint">点击"生成预览"开始</p>
-
+            <div v-if="folder.metadata?.performers?.length" class="card-performers">
+              <span v-for="p in folder.metadata.performers" :key="p.name" class="performer-tag">{{ p.name }}</span>
+            </div>
           </div>
         </div>
         <div class="card-actions">
@@ -41,7 +44,9 @@
             <button class="btn-dropdown" @click="toggleMenu(folder.name)">▾</button>
             <div v-if="openMenu === folder.name" class="dropdown-menu">
               <button @click="clearPreviews(folder); openMenu = null">清理预览图</button>
-
+              <button @click="fetchMeta(folder)" :disabled="fetchingMeta === folder.id">
+                {{ fetchingMeta === folder.id ? '拉取中...' : '拉取元数据' }}
+              </button>
             </div>
           </div>
           <button v-if="folder.scanned" class="btn-delete" @click.stop="confirmDelete(folder)" title="删除文件夹">×</button>
@@ -70,6 +75,7 @@ const queuedNames = ref(new Set())
 const hasActiveTask = ref(false)
 const deleteTarget = ref(null)
 const refreshDisk = inject('refreshDisk', () => {})
+const fetchingMeta = ref(null)
 const openMenu = ref(null)
 function toggleMenu(name) { openMenu.value = openMenu.value === name ? null : name }
 const renderWidth = ref(1920)
@@ -79,7 +85,17 @@ const coverAspectRatio = computed(() => `${renderWidth.value} / ${renderHeight.v
 const sortedFolders = computed(() => {
   const q = searchQuery.value.toLowerCase().trim()
   let list = folders.value
-  if (q) { list = list.filter(f => f.name.toLowerCase().includes(q)) }
+  if (q) {
+    list = list.filter(f => {
+      if (f.name.toLowerCase().includes(q)) return true
+      const meta = f.metadata
+      if (!meta?.performers) return false
+      return meta.performers.some(p =>
+        p.name.toLowerCase().includes(q) ||
+        (p.aliases || []).some(a => a.toLowerCase().includes(q))
+      )
+    })
+  }
   list = [...list]
   const [field, order] = sortKey.value.split('-')
   if (field === 'name') {
@@ -152,6 +168,23 @@ async function clearPreviews(folder) {
   } catch (e) { alert('清理预览失败: ' + e.message) }
 }
 
+async function fetchMeta(folder) {
+  fetchingMeta.value = folder.id
+  openMenu.value = null
+  try {
+    await api.fetchMetadata(folder.id)
+    await loadFolders()
+  } catch (e) { alert('拉取失败: ' + e.message) }
+  finally { fetchingMeta.value = null }
+}
+
+async function fetchAllMeta() {
+  try {
+    await api.fetchAllMetadata()
+    // 任务入队，去任务页查看进度
+  } catch (e) { alert('拉取失败: ' + e.message) }
+}
+
 function confirmDelete(folder) {
   deleteTarget.value = folder
 }
@@ -191,6 +224,8 @@ async function doDelete() {
 .card-info h3 { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-info p { font-size: 12px; color: #888; margin-top: 4px; }
 .card-code { color: #4fc3f7 !important; font-family: monospace; }
+.card-performers { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+.performer-tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(79,195,247,0.15); color: #4fc3f7; white-space: nowrap; }
 .card-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 6px; align-items: center; opacity: 0; transition: opacity 0.2s; }
 .movie-card-wrapper:hover .card-actions { opacity: 1; }
 .btn-scan { padding: 4px 10px; background: rgba(79, 195, 247, 0.85); color: #000; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; white-space: nowrap; }

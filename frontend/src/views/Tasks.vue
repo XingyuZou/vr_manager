@@ -66,7 +66,7 @@ function statusLabel(s) {
   return { done: '完成', error: '失败', cancelled: '已取消' }[s] || s
 }
 function phaseLabel(p) {
-  return { uniform: '🎬 生成预览' }[p] || ''
+  return { uniform: '🎬 生成预览', metadata: '📡 拉取元数据' }[p] || ''
 }
 </script>
 
