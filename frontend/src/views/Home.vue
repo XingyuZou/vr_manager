@@ -54,7 +54,7 @@ import { api } from '../api/index.js'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const folders = ref([])
-const sortKey = ref('name-asc')
+const sortKey = ref(sessionStorage.getItem('homeSortKey') || 'name-asc')
 const queuedNames = ref(new Set())
 const hasActiveTask = ref(false)
 const deleteTarget = ref(null)
@@ -76,6 +76,7 @@ const sortedFolders = computed(() => {
 
 onBeforeUnmount(() => {
   sessionStorage.setItem('homeScrollY', window.scrollY)
+  sessionStorage.setItem('homeSortKey', sortKey.value)
 })
 
 onMounted(async () => {
