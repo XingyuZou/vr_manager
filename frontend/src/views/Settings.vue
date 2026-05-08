@@ -31,6 +31,15 @@
         <span class="hint">水平视野角度，90° 为标准视角，值越小畸变越少</span>
       </div>
 
+      <h3>人脸识别</h3>
+      <div class="form-group">
+        <label class="checkbox-label">
+          <input type="checkbox" v-model="form.face_scan_enabled" />
+          启用人脸扫描（检测演员并自动聚类）
+        </label>
+        <span class="hint">关闭后不加载人脸模型，节省 GPU 内存</span>
+      </div>
+
       <div class="form-actions">
         <button type="submit" :disabled="saving">{{ saving ? '保存中...' : '保存' }}</button>
         <span v-if="msg" :class="msgType">{{ msg }}</span>
@@ -49,6 +58,7 @@ const form = ref({
   render_width: 1920,
   render_height: 1080,
   view_fov: 90,
+  face_scan_enabled: true,
 })
 const saving = ref(false)
 const msg = ref('')
@@ -62,6 +72,7 @@ onMounted(async () => {
     form.value.render_width = config.render?.width || 1920
     form.value.render_height = config.render?.height || 1080
     form.value.view_fov = config.view?.fov || 90
+    form.value.face_scan_enabled = config.face_scan?.enabled !== false
   } catch (e) {
     msg.value = '加载配置失败: ' + e.message
     msgType.value = 'error'
@@ -83,6 +94,9 @@ async function save() {
       },
       view: {
         fov: form.value.view_fov,
+      },
+      face_scan: {
+        enabled: form.value.face_scan_enabled,
       },
     })
     msg.value = '保存成功'
@@ -111,6 +125,8 @@ h3 { margin: 16px 0 8px; font-size: 15px; color: #888; border-bottom: 1px solid 
 }
 .form-group input:focus { border-color: #4fc3f7; outline: none; }
 .hint { font-size: 12px; color: #666; }
+.checkbox-label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; color: #ccc; }
+.checkbox-label input[type="checkbox"] { width: 16px; height: 16px; accent-color: #4fc3f7; }
 .form-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .form-actions button {
   padding: 8px 20px; border: none; border-radius: 6px;

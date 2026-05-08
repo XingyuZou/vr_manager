@@ -12,7 +12,7 @@ from sklearn.cluster import DBSCAN
 
 from plugins.base import PreviewPlugin
 from core.candidate import FrameCandidate
-from core.lr180 import pixel_to_angles
+from core.lr180 import pixel_to_angles, equirect_to_rectilinear
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "models")
 YUNET_URL = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
@@ -220,18 +220,15 @@ class FacePlugin(PreviewPlugin):
 
             cx = int(x + fw / 2)
             cy = int(y + fh / 2)
-            pad = 1.0
-            crop_size = int(max(fw, fh) * (1 + pad * 2))
-            x1 = max(0, int(cx - crop_size / 2))
-            y1 = max(0, int(cy - crop_size / 2))
-            x2 = min(w, x1 + crop_size)
-            y2 = min(h, y1 + crop_size)
-            if x2 - x1 < 20 or y2 - y1 < 20:
+            if fw < 20 or fh < 20:
                 continue
 
-            face_roi = hemisphere[y1:y2, x1:x2]
-            embedding = self._extract_embedding(face_roi)
             yaw, pitch = pixel_to_angles(cx, cy, w, h)
+            # 局部 rectilinear 投影：纠正 equirect 畸变，ArcFace 需要正常透视脸
+            face_roi = equirect_to_rectilinear(
+                hemisphere, out_size=(224, 224), yaw=yaw, pitch=pitch, fov=45.0
+            )
+            embedding = self._extract_embedding(face_roi)
 
             candidate = FrameCandidate(
                 type="face_closeup",
@@ -266,7 +263,7 @@ class FacePlugin(PreviewPlugin):
         norms[norms == 0] = 1.0
         embeddings = embeddings / norms
 
-        clustering = DBSCAN(eps=0.25, min_samples=3, metric="cosine").fit(embeddings)
+        clustering = DBSCAN(eps=0.3, min_samples=3, metric="cosine").fit(embeddings)
         labels = clustering.labels_
 
         actor_groups = {}

@@ -10,7 +10,7 @@ VR Manager — a local video asset manager for SBS LR 180 (Side-by-Side Left-Rig
 - **Frontend**: Vue 3 + Vue Router 4 + Vite 5 (`frontend/`)
 - **ML**: ONNX Runtime DirectML (GPU), YuNet face detection + ArcFace face recognition
 - **Database**: SQLite at `backend/vr_manager.db`, auto-created on first run
-- **Git**: 提交信息使用中文
+- **Git**: 提交信息使用中文，根据 `git diff --stat` 和实际改动内容生成 comment，不要用预设的笼统描述
 
 ## Run commands
 

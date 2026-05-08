@@ -67,7 +67,10 @@ class Engine:
                         attr is not PreviewPlugin):
                     plugin_name = getattr(attr, "name", "")
                     if plugin_name not in quotas and plugin_name != "uniform":
-                        continue
+                        # face_closeup 由 face_scan.enabled 控制
+                        face_enabled = self.config.get("face_scan", {}).get("enabled", False)
+                        if plugin_name != "face_closeup" or not face_enabled:
+                            continue
 
                     plugin = attr()
                     plugin.on_load({
@@ -103,7 +106,9 @@ class Engine:
 
         quotas = self.config.get("preview", {}).get("quotas", {"uniform": 10})
         total = self.config.get("preview", {}).get("total", 10)
-        has_face = not force_uniform and any(p.name == "face_closeup" for p in self.plugins)
+        face_enabled = self.config.get("face_scan", {}).get("enabled", False)
+        has_face = not force_uniform and face_enabled and any(
+            p.name == "face_closeup" for p in self.plugins)
 
         if not has_face:
             # 快速路径：用 keyframe 时间戳 → 直取 I 帧，每帧解码 30-80ms
@@ -180,12 +185,8 @@ class Engine:
             if count > 1:
                 print(f"[Engine] Plugin '{name}' had {count} errors (only first shown above)")
 
-        face_quota = quotas.get("face_closeup", 0)
-        if face_quota > 0:
-            selected = select_best(all_candidates, quotas, duration, total)
-        else:
-            # face_closeup=0: 返回全部候选（face用于演员匹配, uniform用于渲染）
-            selected = all_candidates
+        # face_scan 模式下始终返回全部候选（face用于演员匹配, uniform用于渲染）
+        selected = all_candidates
         print(f"[Engine] {os.path.basename(video_path)}: "
               f"{len(frames_data)} frames → {len(all_candidates)} candidates → {len(selected)} selected")
 

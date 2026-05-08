@@ -2,7 +2,8 @@ preview:
   total: 10
   quotas:
     uniform: 6
-    face_closeup: 0  # 0 = 只检测聚类不渲染
+face_scan:
+  enabled: true
 view:
   yaw: 90
   pitch: 90

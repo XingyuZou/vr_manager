@@ -26,14 +26,26 @@ def startup_cleanup():
     engine = get_engine()
     session = get_session()
     try:
-        # DB 迁移：确保 avatar_path 列存在
+        # DB 迁移：确保新列/新表存在
         from sqlalchemy import text
-        try:
-            session.execute(text("ALTER TABLE actors ADD COLUMN avatar_path VARCHAR"))
-            session.commit()
-            print("[Migration] Added avatar_path column")
-        except Exception:
-            session.rollback()
+        migrations = [
+            "ALTER TABLE actors ADD COLUMN avatar_path VARCHAR",
+            ("CREATE TABLE IF NOT EXISTS folder_actors ("
+             "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+             "folder_id INTEGER NOT NULL REFERENCES folders(id), "
+             "actor_id INTEGER NOT NULL REFERENCES actors(id), "
+             "appearance_count INTEGER DEFAULT 1)"),
+            ("CREATE TABLE IF NOT EXISTS actor_references ("
+             "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+             "actor_id INTEGER NOT NULL REFERENCES actors(id), "
+             "embedding BLOB NOT NULL)"),
+        ]
+        for m in migrations:
+            try:
+                session.execute(text(m))
+                session.commit()
+            except Exception:
+                session.rollback()
 
         # 加载配置获取路径
         config = get_config()
@@ -80,18 +92,15 @@ def startup_cleanup():
                     if not os.listdir(item_path):
                         os.rmdir(item_path)
 
-        # 4. 清理无关联视频的演员
-        actors_with_videos = session.query(VideoActor.actor_id).distinct().subquery()
-        session.query(Actor).filter(
-            Actor.id.notin_(session.query(actors_with_videos.c.actor_id))
-        ).delete(synchronize_session=False)
-
-        # 清理无 FolderActor 关联的孤儿演员
+        # 4. 清理无任何关联的孤儿演员（既无 VideoActor 也无 FolderActor）
         from models import FolderActor
-        actors_with_folders = session.query(FolderActor.actor_id).distinct().subquery()
-        session.query(Actor).filter(
-            Actor.id.notin_(session.query(actors_with_folders.c.actor_id))
-        ).delete(synchronize_session=False)
+        actors_with_videos = set(r[0] for r in session.query(VideoActor.actor_id).distinct().all())
+        actors_with_folders = set(r[0] for r in session.query(FolderActor.actor_id).distinct().all())
+        all_linked = actors_with_videos | actors_with_folders
+        if all_linked:
+            session.query(Actor).filter(
+                Actor.id.notin_(all_linked)
+            ).delete(synchronize_session=False)
 
         session.commit()
         print("[Cleanup] Startup cleanup completed.")
