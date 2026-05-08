@@ -424,6 +424,8 @@ def clear_actors(folder_id):
             if remaining == 0:
                 actor = session.query(Actor).get(actor_id)
                 if actor:
+                    if actor.avatar_path and os.path.isfile(actor.avatar_path):
+                        os.remove(actor.avatar_path)
                     session.delete(actor)
         session.commit()
         return jsonify({"ok": True})
@@ -630,6 +632,8 @@ def _run_scan(folder, session):
                     if not has_folder:
                         actor = session.query(Actor).get(actor_id)
                         if actor:
+                            if actor.avatar_path and os.path.isfile(actor.avatar_path):
+                                os.remove(actor.avatar_path)
                             session.delete(actor)
                 session.commit()
         except ScanCancelled:
