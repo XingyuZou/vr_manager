@@ -141,6 +141,7 @@ def list_folders():
                     continue
 
                 db_entry = db_folders.get(entry)
+                mtime = os.path.getmtime(entry_path)
                 if db_entry:
                     video_count = session.query(func.count(Video.id)).filter(
                         Video.folder_id == db_entry.id
@@ -152,6 +153,7 @@ def list_folders():
                         "cover_image": db_entry.cover_image,
                         "video_count": video_count,
                         "scanned": True,
+                        "mtime": mtime,
                     })
                 else:
                     result.append({
@@ -161,6 +163,7 @@ def list_folders():
                         "cover_image": None,
                         "video_count": 0,
                         "scanned": False,
+                        "mtime": mtime,
                     })
         return jsonify(result)
     finally:

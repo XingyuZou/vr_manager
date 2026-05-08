@@ -3,12 +3,18 @@
     <div class="toolbar">
       <h2>电影列表</h2>
       <div class="toolbar-actions">
+        <select v-model="sortKey" class="sort-select">
+          <option value="name-asc">名称 ↑</option>
+          <option value="name-desc">名称 ↓</option>
+          <option value="date-desc">日期 ↓</option>
+          <option value="date-asc">日期 ↑</option>
+        </select>
         <router-link to="/tasks" class="btn btn-secondary" v-if="hasActiveTask">查看任务进度</router-link>
         <button class="btn" @click="scanAll">扫描全部新视频</button>
       </div>
     </div>
     <div class="movie-grid">
-      <div v-for="folder in folders" :key="folder.name" class="movie-card-wrapper"
+      <div v-for="folder in sortedFolders" :key="folder.name" class="movie-card-wrapper"
            :class="{ unscanned: !folder.scanned }">
         <div class="movie-card" @click="folder.scanned && $router.push(`/folder/${folder.id}`)">
           <div class="card-cover">
@@ -43,14 +49,30 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { api } from '../api/index.js'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const folders = ref([])
+const sortKey = ref('name-asc')
 const queuedNames = ref(new Set())
 const hasActiveTask = ref(false)
 const deleteTarget = ref(null)
+
+const sortedFolders = computed(() => {
+  const list = [...folders.value]
+  const [field, order] = sortKey.value.split('-')
+  if (field === 'name') {
+    list.sort((a, b) => a.name.localeCompare(b.name) * (order === 'asc' ? 1 : -1))
+  } else {
+    list.sort((a, b) => {
+      const da = a.mtime || 0
+      const db = b.mtime || 0
+      return (da - db) * (order === 'asc' ? 1 : -1)
+    })
+  }
+  return list
+})
 
 onBeforeUnmount(() => {
   sessionStorage.setItem('homeScrollY', window.scrollY)
@@ -115,6 +137,8 @@ async function doDelete() {
 .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
 .toolbar h2 { font-size: 22px; font-weight: 600; }
 .toolbar-actions { display: flex; gap: 10px; align-items: center; }
+.sort-select { padding: 6px 10px; background: #1a1a1a; color: #ccc; border: 1px solid #444; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.sort-select:focus { outline: none; border-color: #4fc3f7; }
 .btn { padding: 8px 20px; background: #4fc3f7; color: #000; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn:hover:not(:disabled) { background: #81d4fa; }
