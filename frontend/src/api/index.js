@@ -31,6 +31,11 @@ export const api = {
 
   // Previews
   getPreviewUrl: (id) => `${BASE}/previews/${id}/image`,
+  getHemisphereUrl: (id) => `${BASE}/previews/${id}/hemisphere`,
+  reRenderPreview: (id, params) => request(`/previews/${id}/re-render`, {
+    method: 'POST',
+    body: JSON.stringify(params),
+  }),
   getCoverUrl: (coverImage) => {
     if (!coverImage) return ''
     // cover_image 是 preview ID 数字，直接构造 URL

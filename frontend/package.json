@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "three": "^0.184.0",
     "vue": "^3.4",
     "vue-router": "^4.3"
   },
