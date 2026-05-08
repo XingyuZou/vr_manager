@@ -229,7 +229,10 @@ class Engine:
             filename = f"{c.type}_{i:02d}_t{c.timestamp:.0f}s.jpg"
             image_path = os.path.join(output_dir, filename)
             _t2 = _time.perf_counter()
-            cv2.imwrite(image_path, flat)
+            ret, buf = cv2.imencode(os.path.splitext(image_path)[1], flat)
+            if ret:
+                with open(image_path, "wb") as _f:
+                    _f.write(buf.tobytes())
             _t_write += _time.perf_counter() - _t2
             results.append({
                 "type": c.type,

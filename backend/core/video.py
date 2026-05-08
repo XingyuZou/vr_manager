@@ -437,7 +437,7 @@ def get_keyframe_timestamps(filepath: str) -> list[float]:
         "-of", "csv=p=0",
         filepath
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     timestamps = []
     for line in result.stdout.strip().split("\n"):
         parts = line.split(",")

@@ -222,7 +222,10 @@ class EncodeStage(BenchmarkStage):
                 hemi = split_lr180(frame)
                 flat = equirect_to_rectilinear(hemi, out_size=(out_w, out_h),
                                                yaw=90.0, pitch=90.0, fov=fov)
-                cv2.imwrite(os.path.join(tmpdir, f"{i:02d}.jpg"), flat)
+                ret, buf = cv2.imencode('.jpg', flat)
+                if ret:
+                    with open(os.path.join(tmpdir, f"{i:02d}.jpg"), "wb") as _f:
+                        _f.write(buf.tobytes())
         elapsed = (time.perf_counter() - t0) * 1000
 
         # 清理临时文件
