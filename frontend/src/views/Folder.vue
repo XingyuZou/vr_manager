@@ -145,7 +145,7 @@ async function doDeleteVideo() {
 </script>
 
 <style scoped>
-.toolbar { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+.toolbar { display: flex; align-items: center; gap: 16px; position: sticky; top: 48px; z-index: 50; background: #0f0f0f; padding-bottom: 12px; margin-bottom: 16px; }
 .toolbar h2 { font-size: 20px; flex: 1; }
 .back-btn { background: none; border: 1px solid #444; color: #ccc; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 14px; }
 .back-btn:hover { border-color: #888; color: #fff; }

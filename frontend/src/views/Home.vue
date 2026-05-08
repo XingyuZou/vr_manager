@@ -43,7 +43,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { api } from '../api/index.js'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
@@ -52,7 +52,20 @@ const queuedNames = ref(new Set())
 const hasActiveTask = ref(false)
 const deleteTarget = ref(null)
 
-onMounted(() => { loadFolders(); refreshQueue() })
+onBeforeUnmount(() => {
+  sessionStorage.setItem('homeScrollY', window.scrollY)
+})
+
+onMounted(async () => {
+  const savedY = sessionStorage.getItem('homeScrollY')
+  await loadFolders()
+  refreshQueue()
+  if (savedY) {
+    await nextTick()
+    window.scrollTo(0, parseInt(savedY))
+    sessionStorage.removeItem('homeScrollY')
+  }
+})
 
 async function loadFolders() {
   try { folders.value = await api.getFolders() } catch (e) { console.error(e) }
