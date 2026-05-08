@@ -44,7 +44,7 @@
     <Lightbox v-if="lightboxVideo" :video="lightboxVideo" :preview="lightboxPreview"
       :allPreviews="lightboxVideo.previews" :folderId="folder.id"
       @close="lightboxVideo = null; lightboxPreview = null"
-      @navigate="navigateLightbox" @coverSet="loadFolder" />
+      @navigate="navigateLightbox" @coverSet="onCoverSet" />
 
     <ConfirmDialog v-if="deleteTarget" :title="`删除 ${deleteTarget.filename}`"
       message="将永久删除 NAS 上的源文件及预览图，不可恢复。"
@@ -62,6 +62,12 @@ import { formatDuration } from '../utils/format.js'
 
 const props = defineProps({ id: String })
 const folder = ref({ name: '', videos: [] })
+const previewVersion = ref(0)
+
+function onCoverSet() {
+  previewVersion.value++
+  loadFolder()
+}
 const scanning = ref(false)
 const expandedVideos = ref(new Set())
 const lightboxVideo = ref(null)
@@ -99,7 +105,8 @@ function toggleVideo(video) {
 }
 
 function getPreviewUrl(id) {
-  return api.getPreviewUrl(id)
+  const base = api.getPreviewUrl(id)
+  return previewVersion.value ? `${base}?v=${previewVersion.value}` : base
 }
 
 function openLightbox(video, preview) {
