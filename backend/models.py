@@ -35,6 +35,7 @@ class Video(Base):
     folder = relationship("Folder", back_populates="videos")
     previews = relationship("Preview", back_populates="video", cascade="all, delete-orphan")
     video_actors = relationship("VideoActor", back_populates="video", cascade="all, delete-orphan")
+    video_actors = relationship("VideoActor", back_populates="video", cascade="all, delete-orphan")
 
 
 class Preview(Base):

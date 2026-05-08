@@ -7,13 +7,22 @@ import copy
 _config = None
 
 
+_CONFIG_DIR = os.path.dirname(__file__)
+
 def _config_path():
-    return os.path.join(os.path.dirname(__file__), "config.yaml")
+    return os.path.join(_CONFIG_DIR, "config.yaml")
+
+def _example_path():
+    return os.path.join(_CONFIG_DIR, "config.example.yaml")
 
 
 def load_config():
     global _config
-    with open(_config_path(), "r", encoding="utf-8") as f:
+    cfg = _config_path()
+    if not os.path.exists(cfg):
+        import shutil
+        shutil.copy(_example_path(), cfg)
+    with open(cfg, "r", encoding="utf-8") as f:
         _config = yaml.safe_load(f)
     return _config
 

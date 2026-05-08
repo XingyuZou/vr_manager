@@ -39,3 +39,4 @@ previews/
 *.log
 avatars/
 avatars/
+backend/config.yaml
