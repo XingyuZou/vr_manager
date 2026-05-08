@@ -23,7 +23,7 @@ def get_video_info(filepath: str) -> dict:
         "-show_format", "-show_streams", filepath
     ]
     import json
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     info = json.loads(result.stdout)
 
     video_stream = None
