@@ -2,24 +2,34 @@
 
 from flask import Blueprint, jsonify, request
 from db import get_session
-from models import Folder, Video, Preview, Actor
-from core.engine import Engine
+from models import Folder, Video, Preview, Actor, FolderActor
+from core.engine import Engine, ScanCancelled
 from sqlalchemy import func
 import os
 import shutil
 import queue
 import threading
 import time
+import cv2
 
 folders_bp = Blueprint("folders", __name__)
 _engine = Engine()
+
+# 注册阶段回调：同步 phase 到 scan state 供前端轮询
+def _on_phase(phase: str, progress: str):
+    if _state["active"] and _state["current"]:
+        _state["current"]["phase"] = phase
+        if progress:
+            _state["current"]["progress"] = progress
+
+_engine.set_phase_callback(_on_phase)
 
 # 扫描队列 + 统一状态
 _scan_queue = queue.Queue()
 _state = {
     "active": False,
-    "current": None,    # {"type": "folder"/"all", "name": "...", "progress": "3/10"}
-    "queue": [],        # [{"type":"folder", "name":"XXX"}, ...]
+    "current": None,    # {"type":..., "name":..., "progress":..., "phase": "uniform"/"face"/"clustering"}
+    "queue": [],
     "history": [],      # 最近 20 条 [{"name":..., "status":"done"/"error", "time":...}]
 }
 _cancel_flag = False
@@ -146,6 +156,9 @@ def list_folders():
                     video_count = session.query(func.count(Video.id)).filter(
                         Video.folder_id == db_entry.id
                     ).scalar()
+                    actor_names = [
+                        a.actor.name for a in db_entry.folder_actors if a.actor
+                    ] if db_entry.folder_actors else []
                     result.append({
                         "id": db_entry.id,
                         "name": db_entry.name,
@@ -154,6 +167,7 @@ def list_folders():
                         "video_count": video_count,
                         "scanned": True,
                         "mtime": mtime,
+                        "actors": actor_names,
                     })
                 else:
                     result.append({
@@ -218,12 +232,25 @@ def get_folder(folder_id):
                 "preview_types": preview_types,
             })
 
+        # 文件夹级演员标签
+        folder_actors = []
+        for fa in folder.folder_actors:
+            actor = session.query(Actor).get(fa.actor_id)
+            if actor:
+                folder_actors.append({
+                    "id": actor.id,
+                    "name": actor.name,
+                    "appearance_count": fa.appearance_count,
+                })
+        folder_actors.sort(key=lambda a: a["name"])
+
         return jsonify({
             "id": folder.id,
             "name": folder.name,
             "path": folder.path,
             "cover_image": folder.cover_image,
             "videos": videos_data,
+            "actors": folder_actors,
         })
     finally:
         session.close()
@@ -324,6 +351,67 @@ def set_cover(folder_id):
         session.close()
 
 
+@folders_bp.route("/folders/<int:folder_id>/clear-previews", methods=["POST"])
+def clear_previews(folder_id):
+    """清理文件夹的预览图和预览记录。"""
+    session = get_session()
+    try:
+        folder = session.query(Folder).get(folder_id)
+        if not folder:
+            return jsonify({"error": "Folder not found"}), 404
+
+        for video in folder.videos:
+            for p in video.previews:
+                if os.path.isfile(p.image_path):
+                    os.remove(p.image_path)
+            preview_dir = os.path.join(
+                _engine.preview_dir, folder.name,
+                os.path.splitext(video.filename)[0]
+            )
+            if os.path.isdir(preview_dir):
+                shutil.rmtree(preview_dir, ignore_errors=True)
+            # SQLAlchemy cascade 会删 Preview 记录
+            session.query(Preview).filter(Preview.video_id == video.id).delete()
+
+        folder.cover_image = None
+        session.commit()
+        return jsonify({"ok": True})
+    finally:
+        session.close()
+
+
+@folders_bp.route("/folders/<int:folder_id>/clear-actors", methods=["POST"])
+def clear_actors(folder_id):
+    """清理文件夹的演员关联。"""
+    session = get_session()
+    try:
+        folder = session.query(Folder).get(folder_id)
+        if not folder:
+            return jsonify({"error": "Folder not found"}), 404
+
+        # 记住这个文件夹关联的演员，删关联后清理孤儿
+        affected_actor_ids = [
+            row[0] for row in session.query(FolderActor.actor_id).filter(
+                FolderActor.folder_id == folder_id
+            ).all()
+        ]
+        session.query(FolderActor).filter(
+            FolderActor.folder_id == folder_id
+        ).delete()
+        for actor_id in affected_actor_ids:
+            remaining = session.query(FolderActor).filter(
+                FolderActor.actor_id == actor_id
+            ).count()
+            if remaining == 0:
+                actor = session.query(Actor).get(actor_id)
+                if actor:
+                    session.delete(actor)
+        session.commit()
+        return jsonify({"ok": True})
+    finally:
+        session.close()
+
+
 @folders_bp.route("/folders/scan-all", methods=["POST"])
 def scan_all():
     """扫描全部（入队）。"""
@@ -404,115 +492,180 @@ def _run_scan(folder, session):
                 session.delete(sv)
         session.commit()
 
-    if not new_videos:
-        return
+    # 判断是否已有 uniform 预览
+    has_uniform = False
+    existing_videos = session.query(Video).filter(Video.folder_id == folder.id).all()
+    for v in existing_videos:
+        if v.previews:
+            has_uniform = True
+            break
 
-    all_results, actor_map = _engine.process_folder(folder.name, video_paths=new_videos)
+    skip_uniform = has_uniform and not new_videos
 
-    # 创建演员记录 + 记录每个 actor 的第一张人脸预览图作为头像
-    actor_id_map: dict[int, int] = {}
-    actor_avatar: dict[int, str] = {}
-    for label, info in actor_map.items():
-        existing = session.query(Actor).filter(Actor.name == info["name"]).first()
-        if existing is None:
-            actor = Actor(
-                name=info["name"],
-                face_encoding=info["sample_embedding"].tobytes() if info["sample_embedding"] is not None else None,
-            )
-            session.add(actor)
-            session.flush()
-            actor_id_map[label] = actor.id
-        else:
-            actor_id_map[label] = existing.id
+    # 人脸检测管线（始终运行，如果 face 插件加载了）
+    face_plugin = _engine.get_face_plugin()
+    if face_plugin:
+        try:
+            face_videos = set()
+            for v in existing_videos:
+                if os.path.isfile(v.filepath):
+                    face_videos.add(v.filepath)
+            face_videos.update(new_videos)
+            face_videos = list(face_videos)
+            if face_videos:
+                # 先为无 DB 记录的视频创建 Video，后续 face/uniform 都可以引用
+                from core.video import get_video_info as _gvi
+                for vp in face_videos:
+                    if session.query(Video).filter(Video.filepath == vp).first() is None:
+                        info = _gvi(vp)
+                        v = Video(
+                            folder_id=folder.id,
+                            filename=os.path.basename(vp),
+                            filepath=vp,
+                            duration=info["duration"],
+                            file_size=info.get("file_size", 0),
+                        )
+                        session.add(v)
+                session.flush()
 
-    first_uniform_preview_id = None
-    actor_avatar: dict[int, str] = {}
-    total_videos = len(all_results)
-    processed = 0
+                _state["current"]["phase"] = "face"
+                face_results, actor_map = _engine.process_folder(
+                    folder.name, video_paths=face_videos, skip_uniform=True
+                )
+                # 创建/更新演员记录
+                actor_id_map: dict[int, int] = {}
+                for label, info in actor_map.items():
+                    existing = session.query(Actor).filter(Actor.name == info["name"]).first()
+                    if existing is None:
+                        actor = Actor(
+                            name=info["name"],
+                            face_encoding=info["sample_embedding"].tobytes()
+                            if info.get("sample_embedding") is not None else None,
+                        )
+                        session.add(actor)
+                        session.flush()
+                        # 保存人脸裁剪图作为头像
+                        avatar_crop = info.get("avatar_crop")
+                        if avatar_crop is not None and avatar_crop.size > 0:
+                            avatar_dir = os.path.join(_engine.preview_dir, "..", "avatars")
+                            os.makedirs(avatar_dir, exist_ok=True)
+                            avatar_path = os.path.join(avatar_dir, f"{actor.id}.jpg")
+                            cv2.imwrite(avatar_path, avatar_crop)
+                            actor.avatar_path = avatar_path
+                        actor_id_map[label] = actor.id
+                    else:
+                        actor_id_map[label] = existing.id
 
-    for video_path, candidates in all_results.items():
-        processed += 1
-        t0 = time.time()
-        if _state["active"] and _state["current"]:
-            _state["current"]["progress"] = f"{processed}/{total_videos}"
-        if not candidates:
-            continue
+                # 创建 FolderActor 关联
+                for video_path, candidates in face_results.items():
+                    video = session.query(Video).filter(Video.filepath == video_path).first()
+                    if not video:
+                        continue
+                    actor_counts: dict[int, int] = {}
+                    for c in candidates:
+                        if c.type == "face_closeup" and c.face_embedding is not None:
+                            actor_id = _find_matching_actor(c.face_embedding, actor_map, actor_id_map)
+                            if actor_id:
+                                actor_counts[actor_id] = actor_counts.get(actor_id, 0) + 1
+                    for actor_id, count in actor_counts.items():
+                        fa = session.query(FolderActor).filter(
+                            FolderActor.folder_id == folder.id,
+                            FolderActor.actor_id == actor_id,
+                        ).first()
+                        if fa:
+                            fa.appearance_count = max(fa.appearance_count, count)
+                        else:
+                            session.add(FolderActor(
+                                folder_id=folder.id, actor_id=actor_id, appearance_count=count
+                            ))
+                # 清理无文件夹关联的演员
+                for actor_id in actor_id_map.values():
+                    has_folder = session.query(FolderActor).filter(
+                        FolderActor.actor_id == actor_id
+                    ).first()
+                    if not has_folder:
+                        actor = session.query(Actor).get(actor_id)
+                        if actor:
+                            session.delete(actor)
+                session.commit()
+        except ScanCancelled:
+            session.rollback()
+            _engine.cleanup()
+            raise
 
-        filename = os.path.basename(video_path)
+    # Uniform 渲染管线（仅新视频）
+    if new_videos and not skip_uniform:
+        _state["current"]["phase"] = "uniform"
+        try:
+            uniform_results, _ = _engine.process_folder(folder.name, video_paths=new_videos, force_uniform=True)
+        except ScanCancelled:
+            session.rollback()
+            _engine.cleanup()
+            raise
 
-        from core.video import get_video_info
-        info = get_video_info(video_path)
-        if info["duration"] <= 0:
-            continue
+        first_uniform_preview_id = None
+        total_videos = len(uniform_results)
+        processed = 0
 
-        existing = session.query(Video).filter(Video.filepath == video_path).first()
-        if existing is None:
-            video = Video(
-                folder_id=folder.id,
-                filename=filename,
-                filepath=video_path,
-                duration=info["duration"],
-                file_size=info.get("file_size", 0),
-            )
-            session.add(video)
-            session.flush()
-            video_id = video.id
-        else:
-            existing.duration = info["duration"]
-            existing.file_size = info.get("file_size", 0)
-            video_id = existing.id
+        for video_path, candidates in uniform_results.items():
+            processed += 1
+            t0 = time.time()
+            if _state["active"] and _state["current"]:
+                _state["current"]["progress"] = f"{processed}/{total_videos}"
+            if not candidates:
+                continue
 
-        preview_dir = os.path.join(_engine.preview_dir, folder.name, os.path.splitext(filename)[0])
-        results = _engine.render_previews(video_path, candidates, preview_dir)
+            filename = os.path.basename(video_path)
 
-        for r in results:
-            actor_id = None
-            if r["type"] == "face_closeup" and r.get("face_embedding") is not None:
-                actor_id = _find_matching_actor(r["face_embedding"], actor_map, actor_id_map)
+            from core.video import get_video_info
+            info = get_video_info(video_path)
+            if info["duration"] <= 0:
+                continue
 
-            preview = Preview(
-                video_id=video_id,
-                type=r["type"],
-                timestamp=r["timestamp"],
-                image_path=r["image_path"],
-                yaw=r["yaw"],
-                pitch=r["pitch"],
-                fov=r["fov"],
-                plugin_name=r["plugin_name"],
-                actor_id=actor_id,
-            )
-            session.add(preview)
-            session.flush()
+            existing = session.query(Video).filter(Video.filepath == video_path).first()
+            if existing is None:
+                video = Video(
+                    folder_id=folder.id,
+                    filename=filename,
+                    filepath=video_path,
+                    duration=info["duration"],
+                    file_size=info.get("file_size", 0),
+                )
+                session.add(video)
+                session.flush()
+                video_id = video.id
+            else:
+                existing.duration = info["duration"]
+                existing.file_size = info.get("file_size", 0)
+                video_id = existing.id
 
-            # 记录第一张 uniform 预览作为封面候选
-            if first_uniform_preview_id is None and r["type"] == "uniform":
-                first_uniform_preview_id = preview.id
+            preview_dir = os.path.join(_engine.preview_dir, folder.name, os.path.splitext(filename)[0])
+            results = _engine.render_previews(video_path, candidates, preview_dir)
 
-            # 记录每个 actor 的第一张人脸特写作为头像
-            if actor_id and actor_id not in actor_avatar:
-                actor_avatar[actor_id] = r["image_path"]
+            for r in results:
+                preview = Preview(
+                    video_id=video_id,
+                    type=r["type"],
+                    timestamp=r["timestamp"],
+                    image_path=r["image_path"],
+                    yaw=r["yaw"],
+                    pitch=r["pitch"],
+                    fov=r["fov"],
+                    plugin_name=r["plugin_name"],
+                )
+                session.add(preview)
+                session.flush()
 
-            # 更新 VideoActor 关联
-            if actor_id:
-                va = session.query(VideoActor).filter(
-                    VideoActor.video_id == video_id,
-                    VideoActor.actor_id == actor_id,
-                ).first()
-                if va:
-                    va.appearance_count += 1
-                else:
-                    session.add(VideoActor(video_id=video_id, actor_id=actor_id))
+                if first_uniform_preview_id is None and r["type"] == "uniform":
+                    first_uniform_preview_id = preview.id
 
-        # 每个视频后提交，释放写锁让其他请求（如设置封面）有机会写入
-        if first_uniform_preview_id is not None and not folder.cover_image:
-            folder.cover_image = str(first_uniform_preview_id)
-        for actor_id, path in actor_avatar.items():
-            actor = session.query(Actor).get(actor_id)
-            if actor and not actor.avatar_path:
-                actor.avatar_path = path
-        actor_avatar.clear()
-        session.commit()
-        print(f"[Engine] {os.path.basename(video_path)}: {processed}/{total_videos} done in {time.time() - t0:.1f}s")
+            if first_uniform_preview_id is not None and not folder.cover_image:
+                folder.cover_image = str(first_uniform_preview_id)
+            session.commit()
+            print(f"[Engine] {os.path.basename(video_path)}: {processed}/{total_videos} done in {time.time() - t0:.1f}s")
+    elif not face_plugin:
+        # 无 face 插件且无新视频
+        pass
 
 
 def _find_matching_actor(embedding, actor_map, actor_id_map):

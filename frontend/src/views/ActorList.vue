@@ -14,22 +14,22 @@
             </div>
             <input v-else v-model="editName" @blur="saveName(actor)" @keyup.enter="saveName(actor)"
                    @click.stop ref="nameInput" class="edit-input" />
-            <p>{{ actor.video_count }} 个视频</p>
+            <p>{{ actor.folder_count }} 个文件夹</p>
           </div>
           <button class="btn-small" @click.stop="startEdit(actor)">重命名</button>
         </div>
 
         <div v-if="expandedActor === actor.id" class="actor-videos">
           <div v-if="loadingVideos === actor.id" class="loading">加载中...</div>
-          <div v-else-if="actorVideos.length === 0" class="empty">暂无视频</div>
-          <div v-for="v in actorVideos" :key="v.id" class="actor-video-item"
-               @click="$router.push(`/folder/${folderMap[v.folder_name]}`)">
+          <div v-else-if="actorFolders.length === 0" class="empty">暂无文件夹</div>
+          <div v-for="f in actorFolders" :key="f.id" class="actor-video-item"
+               @click="$router.push(`/folder/${f.id}`)">
             <div class="video-thumb">
-              <img v-if="v.previews[0]" :src="api.getPreviewUrl(v.previews[0].id)" />
+              <img v-if="f.cover_image" :src="api.getCoverUrl(f.cover_image)" />
             </div>
             <div class="video-info">
-              <div class="video-name">{{ v.filename }}</div>
-              <div class="video-meta">{{ v.folder_name }} · {{ formatDuration(v.duration) }}</div>
+              <div class="video-name">{{ f.name }}</div>
+              <div class="video-meta">{{ f.video_count }} 个视频 · 出现 {{ f.appearance_count }} 次</div>
             </div>
           </div>
         </div>
@@ -44,26 +44,17 @@
 <script setup>
 import { ref, onMounted, nextTick } from 'vue'
 import { api } from '../api/index.js'
-import { formatDuration } from '../utils/format.js'
 
 const actors = ref([])
 const editingId = ref(null)
 const editName = ref('')
 const nameInput = ref(null)
 const expandedActor = ref(null)
-const actorVideos = ref([])
+const actorFolders = ref([])
 const loadingVideos = ref(null)
-const folderMap = ref({})
 
 onMounted(async () => {
   await loadActors()
-  // 构建 folder name → id 映射，用于视频点击导航
-  try {
-    const folders = await api.getFolders()
-    for (const f of folders) {
-      folderMap.value[f.name] = f.id
-    }
-  } catch (e) {}
 })
 
 async function loadActors() {
@@ -73,15 +64,15 @@ async function loadActors() {
 async function toggleActor(actor) {
   if (expandedActor.value === actor.id) {
     expandedActor.value = null
-    actorVideos.value = []
+    actorFolders.value = []
     return
   }
   expandedActor.value = actor.id
   loadingVideos.value = actor.id
   try {
-    const data = await api.getActorVideos(actor.id)
-    actorVideos.value = data.videos || []
-  } catch (e) { actorVideos.value = [] }
+    const data = await api.getActorFolders(actor.id)
+    actorFolders.value = data.folders || []
+  } catch (e) { actorFolders.value = [] }
   loadingVideos.value = null
 }
 

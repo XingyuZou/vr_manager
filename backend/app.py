@@ -86,6 +86,13 @@ def startup_cleanup():
             Actor.id.notin_(session.query(actors_with_videos.c.actor_id))
         ).delete(synchronize_session=False)
 
+        # 清理无 FolderActor 关联的孤儿演员
+        from models import FolderActor
+        actors_with_folders = session.query(FolderActor.actor_id).distinct().subquery()
+        session.query(Actor).filter(
+            Actor.id.notin_(session.query(actors_with_folders.c.actor_id))
+        ).delete(synchronize_session=False)
+
         session.commit()
         print("[Cleanup] Startup cleanup completed.")
     except Exception as e:

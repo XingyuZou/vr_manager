@@ -40,7 +40,8 @@ class FacePlugin(PreviewPlugin):
 
         os.makedirs(MODEL_DIR, exist_ok=True)
         self._init_onnx()
-        self.all_embeddings: list[tuple[np.ndarray, int, float]] = []
+        self.all_embeddings: list[tuple[np.ndarray, int, float, np.ndarray, float]] = []
+        # embedding, frame_index, timestamp, face_crop, confidence
         self._frame_count = 0
         self._total_faces = 0
 
@@ -219,7 +220,7 @@ class FacePlugin(PreviewPlugin):
 
             cx = int(x + fw / 2)
             cy = int(y + fh / 2)
-            pad = 0.3
+            pad = 1.0
             crop_size = int(max(fw, fh) * (1 + pad * 2))
             x1 = max(0, int(cx - crop_size / 2))
             y1 = max(0, int(cy - crop_size / 2))
@@ -246,7 +247,7 @@ class FacePlugin(PreviewPlugin):
             candidates.append(candidate)
 
             if embedding is not None:
-                self.all_embeddings.append((embedding, frame_index, timestamp))
+                self.all_embeddings.append((embedding, frame_index, timestamp, face_roi, score))
 
         if n_faces > 0:
             self._frame_count += 1
@@ -265,26 +266,33 @@ class FacePlugin(PreviewPlugin):
         norms[norms == 0] = 1.0
         embeddings = embeddings / norms
 
-        clustering = DBSCAN(eps=0.3, min_samples=2, metric="cosine").fit(embeddings)
+        clustering = DBSCAN(eps=0.25, min_samples=3, metric="cosine").fit(embeddings)
         labels = clustering.labels_
 
         actor_groups = {}
         for i, label in enumerate(labels):
             if label == -1:
                 continue
+            _, _, _, crop, score = self.all_embeddings[i]
             if label not in actor_groups:
                 actor_groups[label] = {
                     "label": int(label),
                     "embeddings": [],
                     "sample_embedding": None,
                     "count": 0,
+                    "best_score": -1.0,
+                    "avatar_crop": None,
                 }
             actor_groups[label]["embeddings"].append(self.all_embeddings[i][0])
             actor_groups[label]["count"] += 1
+            if score > actor_groups[label]["best_score"]:
+                actor_groups[label]["best_score"] = score
+                actor_groups[label]["avatar_crop"] = crop
 
-        # 使用聚类质心（均值）作为代表 embedding，比单一样本更稳定
         for info in actor_groups.values():
             info["sample_embedding"] = np.mean(info["embeddings"], axis=0)
+            info.pop("best_score", None)
+            info.pop("embeddings", None)
 
         return list(actor_groups.values())
 

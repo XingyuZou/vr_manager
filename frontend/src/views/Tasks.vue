@@ -7,7 +7,7 @@
       <h3>正在进行</h3>
       <div class="task-item active">
         <span class="task-name">{{ state.current.name }}</span>
-        <span class="task-progress">{{ state.current.progress || '处理中...' }}</span>
+        <span class="task-progress">{{ phaseLabel(state.current.phase) }} {{ state.current.progress || '' }}</span>
         <button class="btn-cancel" @click="cancel">取消</button>
       </div>
     </div>
@@ -64,6 +64,9 @@ async function cancel() {
 
 function statusLabel(s) {
   return { done: '完成', error: '失败', cancelled: '已取消' }[s] || s
+}
+function phaseLabel(p) {
+  return { uniform: '🎬 生成预览', face: '🔍 人脸检测', clustering: '📊 演员聚类' }[p] || ''
 }
 </script>
 

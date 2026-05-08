@@ -24,6 +24,8 @@ export const api = {
     method: 'PUT',
     body: JSON.stringify({ cover_image: coverImage }),
   }),
+  clearPreviews: (id) => request(`/folders/${id}/clear-previews`, { method: 'POST' }),
+  clearActors: (id) => request(`/folders/${id}/clear-actors`, { method: 'POST' }),
 
   // Videos
   getVideo: (id) => request(`/videos/${id}`),
@@ -52,7 +54,7 @@ export const api = {
 
   // Actors
   getActors: () => request('/actors'),
-  getActorVideos: (id) => request(`/actors/${id}/videos`),
+  getActorFolders: (id) => request(`/actors/${id}/folders`),
   getActorAvatarUrl: (id) => `${BASE}/actors/${id}/avatar`,
   updateActor: (id, data) => request(`/actors/${id}`, {
     method: 'PUT',

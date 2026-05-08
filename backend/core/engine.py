@@ -14,6 +14,11 @@ from core.selector import select_best
 from plugins.base import PreviewPlugin
 
 
+class ScanCancelled(Exception):
+    """扫描被用户取消。"""
+    pass
+
+
 class Engine:
     def __init__(self, config_path: str = None):
         from config import get_config
@@ -28,9 +33,13 @@ class Engine:
         )
         self.gpu_enabled = self.config.get("gpu", {}).get("enabled", True)
         self._cancel_check = lambda: False
+        self._phase_callback = None
 
         self.plugins: list[PreviewPlugin] = []
         self._load_plugins()
+
+        # 帧提取 executor 引用（用于取消时强制关闭）
+        self._active_executor = None
 
     def _load_plugins(self):
         """自动发现并加载 plugins/ 目录下的所有插件。"""
@@ -56,7 +65,6 @@ class Engine:
                 if (isinstance(attr, type) and
                         issubclass(attr, PreviewPlugin) and
                         attr is not PreviewPlugin):
-                    # 先检查是否需要加载（避免无用的模型下载）
                     plugin_name = getattr(attr, "name", "")
                     if plugin_name not in quotas and plugin_name != "uniform":
                         continue
@@ -86,7 +94,7 @@ class Engine:
                 videos.append(os.path.join(full_path, f))
         return videos
 
-    def process_video(self, video_path: str) -> list[FrameCandidate]:
+    def process_video(self, video_path: str, force_uniform: bool = False) -> list[FrameCandidate]:
         info = get_video_info(video_path)
         duration = info["duration"]
         if duration <= 0:
@@ -95,27 +103,23 @@ class Engine:
 
         quotas = self.config.get("preview", {}).get("quotas", {"uniform": 10})
         total = self.config.get("preview", {}).get("total", 10)
-        has_face = any(p.name == "face_closeup" for p in self.plugins)
+        has_face = not force_uniform and any(p.name == "face_closeup" for p in self.plugins)
 
         if not has_face:
             # 快速路径：用 keyframe 时间戳 → 直取 I 帧，每帧解码 30-80ms
             kf_ts = get_keyframe_timestamps(video_path)
             if kf_ts and len(kf_ts) >= total:
                 timestamps = pick_evenly(kf_ts, total)
-                # 跳过视频首尾的黑帧（编码器初始化/收尾黑帧）
                 timestamps = [t for t in timestamps if 1.0 < t < duration - 1.0]
                 if len(timestamps) < total:
-                    # 过滤后不够：多取关键帧确保全部是 I 帧时间戳（避免非关键帧 seek 慢 10x）
                     extra_ts = pick_evenly(kf_ts, total * 2)
                     extra_ts = [t for t in extra_ts if 1.0 < t < duration - 1.0]
                     timestamps = extra_ts[:total]
                 if len(timestamps) < total:
-                    # 关键帧总量不足：用计算时间戳兜底
                     gap = max(duration - 2.0, 0.5) / (total + 1)
                     offset = min(1.0, duration / 2)
                     timestamps = [offset + gap * (i + 1) for i in range(total)]
             else:
-                # 退路：关键帧不够，用计算时间戳，避开首尾1秒
                 gap = max(duration - 2.0, 0.5) / (total + 1)
                 offset = min(1.0, duration / 2)
                 timestamps = [offset + gap * (i + 1) for i in range(total)]
@@ -133,7 +137,7 @@ class Engine:
                   f"{total} candidates @ keyframes (fast path, no analysis)")
             return candidates
 
-        # 人脸检测路径：采样 + 评分 + 精选（优先关键帧直取）
+        # 人脸检测路径：采样 + 评分 + 精选
         sample_cfg = self.config.get("sample", {})
         density = sample_cfg.get("face_density", 3)
         num_samples = max(total, int(total * density))
@@ -176,7 +180,12 @@ class Engine:
             if count > 1:
                 print(f"[Engine] Plugin '{name}' had {count} errors (only first shown above)")
 
-        selected = select_best(all_candidates, quotas, duration, total)
+        face_quota = quotas.get("face_closeup", 0)
+        if face_quota > 0:
+            selected = select_best(all_candidates, quotas, duration, total)
+        else:
+            # face_closeup=0: 返回全部候选（face用于演员匹配, uniform用于渲染）
+            selected = all_candidates
         print(f"[Engine] {os.path.basename(video_path)}: "
               f"{len(frames_data)} frames → {len(all_candidates)} candidates → {len(selected)} selected")
 
@@ -185,7 +194,7 @@ class Engine:
     def render_previews(
         self, video_path: str, candidates: list[FrameCandidate], output_dir: str
     ) -> list[dict]:
-        """批量提取全分辨率帧 + 按各自 yaw/pitch/fov 渲染平面图。"""
+        """批量提取全分辨率帧 + 按各自 yaw/pitch/fov 渲染平面图。跳过 face_closeup 类型。"""
         import time as _time
         _t_total = _time.perf_counter()
         os.makedirs(output_dir, exist_ok=True)
@@ -193,12 +202,15 @@ class Engine:
         if not candidates:
             return []
 
-        # 读取渲染尺寸
+        # 跳过人脸候选（face_closeup quota=0 时不渲染）
+        render_candidates = [c for c in candidates if not c.type.startswith("face_")]
+        if not render_candidates:
+            return []
+
         render_cfg = self.config.get("render", {})
         out_size = (render_cfg.get("width", 1920), render_cfg.get("height", 1080))
 
-        # 并行 seek 提取全分辨率帧用于渲染
-        timestamps = sorted(set(c.timestamp for c in candidates))
+        timestamps = sorted(set(c.timestamp for c in render_candidates))
         name = os.path.basename(video_path)
         _t0 = _time.perf_counter()
         print(f"[Engine]   Extracting {len(timestamps)} frames from {name}...")
@@ -212,7 +224,7 @@ class Engine:
         _t_remap = 0.0
         _t_write = 0.0
         results = []
-        for i, c in enumerate(candidates):
+        for i, c in enumerate(render_candidates):
             full_frame = ts_to_frame.get(c.timestamp)
             if full_frame is None:
                 continue
@@ -264,17 +276,42 @@ class Engine:
         """设置取消检查回调。"""
         self._cancel_check = checker
 
+    def set_phase_callback(self, callback):
+        """设置阶段更新回调。callback(phase, progress)"""
+        self._phase_callback = callback
+
+    def _update_phase(self, phase: str, progress: str = ""):
+        if self._phase_callback:
+            try:
+                self._phase_callback(phase, progress)
+            except Exception:
+                pass
+
     def _is_cancelled(self) -> bool:
         if hasattr(self, "_cancel_check") and self._cancel_check:
             return self._cancel_check()
         return False
 
-    def process_folder(self, folder_name: str, video_paths: list[str] = None) -> dict[str, list[FrameCandidate]]:
-        """
-        处理整个文件夹的所有视频，返回 {video_path: [selected_candidates]}。
-        同时运行演员聚类。
+    def cleanup(self):
+        """取消时释放资源。"""
+        face_plugin = self.get_face_plugin()
+        if face_plugin:
+            face_plugin.reset()
+        import concurrent.futures
+        if self._active_executor and isinstance(self._active_executor, concurrent.futures.ThreadPoolExecutor):
+            try:
+                self._active_executor.shutdown(wait=False, cancel_futures=True)
+            except Exception:
+                pass
+            self._active_executor = None
 
-        video_paths: 可选，只处理指定的视频路径列表（用于增量扫描跳过已处理的视频）
+    def process_folder(self, folder_name: str, video_paths: list[str] = None,
+                       skip_uniform: bool = False, force_uniform: bool = False) -> dict[str, list[FrameCandidate]]:
+        """
+        处理整个文件夹的所有视频。
+
+        video_paths: 可选，只处理指定的视频路径列表
+        skip_uniform: True 时跳过 uniform 渲染（已处理过的视频只跑人脸）
         """
         video_files = video_paths if video_paths is not None else self.scan_folder(folder_name)
         all_results: dict[str, list[FrameCandidate]] = {}
@@ -283,13 +320,22 @@ class Engine:
         if face_plugin:
             face_plugin.reset()
 
+        processed = 0
         for vf in video_files:
             if self._is_cancelled():
                 print(f"[Engine] Scan cancelled after {len(all_results)} videos")
-                break
+                raise ScanCancelled()
             try:
-                candidates = self.process_video(vf)
+                progress = f"{processed + 1}/{len(video_files)}"
+                if face_plugin and skip_uniform:
+                    self._update_phase("face", progress)
+                elif face_plugin:
+                    self._update_phase("uniform", progress)
+                candidates = self.process_video(vf, force_uniform=force_uniform)
                 all_results[vf] = candidates
+                processed += 1
+            except ScanCancelled:
+                raise
             except Exception as e:
                 print(f"[Engine] Error processing {vf}: {e}")
                 all_results[vf] = []
@@ -297,12 +343,16 @@ class Engine:
         # 演员聚类
         actor_map = {}
         if face_plugin and all_results:
+            if self._is_cancelled():
+                raise ScanCancelled()
+            self._update_phase("clustering", "")
             clusters = face_plugin.cluster_actors()
             for i, cluster in enumerate(clusters):
-                if cluster["count"] >= 2:
+                if cluster["count"] >= 3:
                     actor_map[i] = {
                         "name": f"演员{chr(65 + i)}",
                         "sample_embedding": cluster["sample_embedding"],
+                        "avatar_crop": cluster.get("avatar_crop"),
                     }
             print(f"[Engine] Found {len(actor_map)} actors across {len(video_files)} videos")
 

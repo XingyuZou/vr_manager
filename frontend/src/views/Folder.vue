@@ -3,6 +3,9 @@
     <div class="toolbar">
       <button class="back-btn" @click="$router.push('/')">← 返回</button>
       <h2>{{ folder.name }}</h2>
+      <div v-if="folder.actors && folder.actors.length" class="folder-actors">
+        <span v-for="a in folder.actors" :key="a.id" class="actor-tag">{{ a.name }}</span>
+      </div>
       <button class="btn" @click="scan" :disabled="scanning">
         {{ scanning ? '处理中...' : '重新扫描' }}
       </button>
@@ -31,7 +34,6 @@
               {{ coverDoneId === preview.id ? '已设置 ✓' : coverLoadingId === preview.id ? '...' : '设为封面' }}
             </button>
             <span class="preview-label">{{ preview.type }}</span>
-            <span v-if="preview.actor_name" class="actor-tag">{{ preview.actor_name }}</span>
           </div>
           <div v-if="!video.previews || video.previews.length === 0" class="no-previews">
             暂无预览图
@@ -173,7 +175,9 @@ async function doDeleteVideo() {
 .preview-thumb:hover { border-color: #4fc3f7; }
 .preview-thumb img { width: 100%; aspect-ratio: 16/10; object-fit: cover; display: block; }
 .preview-label { position: absolute; bottom: 4px; left: 4px; font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,0.7); color: #ccc; }
-.actor-tag { position: absolute; bottom: 4px; right: 4px; font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(79,195,247,0.7); color: #000; }
+.folder-actors { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.folder-actors .actor-tag { font-size: 11px; padding: 2px 10px; border-radius: 12px; background: rgba(79,195,247,0.2); color: #4fc3f7; border: 1px solid rgba(79,195,247,0.3); }
+.actor-tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(79,195,247,0.7); color: #000; }
 .no-previews { width: 100%; color: #666; font-size: 13px; padding: 20px 0; text-align: center; }
 .btn-thumb-cover { position: absolute; top: 4px; right: 4px; padding: 2px 8px; background: rgba(0,0,0,0.7); color: #4fc3f7; border: 1px solid rgba(79,195,247,0.4); border-radius: 4px; cursor: pointer; font-size: 10px; opacity: 0; transition: opacity 0.2s; }
 .preview-thumb:hover .btn-thumb-cover { opacity: 1; }

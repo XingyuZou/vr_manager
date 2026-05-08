@@ -17,6 +17,7 @@ class Folder(Base):
                         onupdate=lambda: datetime.now(timezone.utc))
 
     videos = relationship("Video", back_populates="folder", cascade="all, delete-orphan")
+    folder_actors = relationship("FolderActor", back_populates="folder", cascade="all, delete-orphan")
 
 
 class Video(Base):
@@ -63,6 +64,7 @@ class Actor(Base):
 
     previews = relationship("Preview", back_populates="actor")
     video_actors = relationship("VideoActor", back_populates="actor", cascade="all, delete-orphan")
+    folder_actors = relationship("FolderActor", back_populates="actor", cascade="all, delete-orphan")
 
 
 class VideoActor(Base):
@@ -75,3 +77,15 @@ class VideoActor(Base):
 
     video = relationship("Video", back_populates="video_actors")
     actor = relationship("Actor", back_populates="video_actors")
+
+
+class FolderActor(Base):
+    __tablename__ = "folder_actors"
+
+    id = Column(Integer, primary_key=True)
+    folder_id = Column(Integer, ForeignKey("folders.id"), nullable=False)
+    actor_id = Column(Integer, ForeignKey("actors.id"), nullable=False)
+    appearance_count = Column(Integer, default=1)
+
+    folder = relationship("Folder", back_populates="folder_actors")
+    actor = relationship("Actor", back_populates="folder_actors")

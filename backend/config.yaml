@@ -2,7 +2,7 @@ preview:
   total: 10
   quotas:
     uniform: 6
-    # face_closeup: 2  # 暂时禁用：人脸识别准确度不够，待优化
+    face_closeup: 0  # 0 = 只检测聚类不渲染
 view:
   yaw: 90
   pitch: 90
