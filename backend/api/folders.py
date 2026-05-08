@@ -191,7 +191,6 @@ def get_folder(folder_id):
             actor_ids = set(p.actor_id for p in previews if p.actor_id)
             actor_names = {}
             if actor_ids:
-                from models import Actor
                 actors = session.query(Actor).filter(Actor.id.in_(actor_ids)).all()
                 actor_names = {a.id: a.name for a in actors}
             previews_data = [{
@@ -334,9 +333,6 @@ def scan_all():
 
 def _run_scan(folder, session):
     """扫描文件夹并生成预览图，包括演员聚类。"""
-    from models import Preview, Actor, VideoActor
-    import numpy as np
-
     video_files = _engine.scan_folder(folder.name)
 
     # 过滤已处理的视频，避免重复跑分析管道
@@ -462,12 +458,6 @@ def _run_scan(folder, session):
         actor_avatar.clear()
         session.commit()
         print(f"[Engine] {os.path.basename(video_path)}: {processed}/{total_videos} done in {time.time() - t0:.1f}s")
-
-
-def _assign_candidates_to_actors(candidates, actor_map):
-    """将候选人脸帧分配到演员。"""
-    result = {}
-    return result
 
 
 def _find_matching_actor(embedding, actor_map, actor_id_map):

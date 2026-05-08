@@ -2,7 +2,7 @@
 
 from flask import Blueprint, jsonify
 from db import get_session
-from models import Video, Preview, Folder
+from models import Video
 import os
 
 videos_bp = Blueprint("videos", __name__)

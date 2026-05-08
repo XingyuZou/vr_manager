@@ -3,7 +3,7 @@
 import os
 from flask import Blueprint, jsonify, request, send_file
 from db import get_session
-from models import Actor, VideoActor, Video, Preview, Folder
+from models import Actor, VideoActor, Video
 from sqlalchemy import func
 
 actors_bp = Blueprint("actors", __name__)

@@ -91,8 +91,4 @@ def pixel_to_angles(px: float, py: float, img_w: int, img_h: int) -> tuple[float
     return yaw, pitch
 
 
-def angles_to_pixel(yaw: float, pitch: float, img_w: int, img_h: int) -> tuple[float, float]:
-    """(yaw, pitch) 角度 → 半球图像素坐标。"""
-    px = (yaw / 180.0) * img_w
-    py = (pitch / 180.0) * img_h
-    return px, py
+

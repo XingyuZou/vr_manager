@@ -25,6 +25,11 @@
           <div v-for="preview in video.previews" :key="preview.id" class="preview-thumb"
                @click="openLightbox(video, preview)">
             <img :src="getPreviewUrl(preview.id)" loading="lazy" />
+            <button class="btn-thumb-cover" :class="{ done: coverDoneId === preview.id }"
+                    :disabled="coverLoadingId === preview.id"
+                    @click.stop="setCoverFromThumb(preview)">
+              {{ coverDoneId === preview.id ? '已设置 ✓' : coverLoadingId === preview.id ? '...' : '设为封面' }}
+            </button>
             <span class="preview-label">{{ preview.type }}</span>
             <span v-if="preview.actor_name" class="actor-tag">{{ preview.actor_name }}</span>
           </div>
@@ -53,6 +58,7 @@ import { useRoute } from 'vue-router'
 import { api } from '../api/index.js'
 import Lightbox from '../components/Lightbox.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { formatDuration } from '../utils/format.js'
 
 const props = defineProps({ id: String })
 const folder = ref({ name: '', videos: [] })
@@ -61,6 +67,8 @@ const expandedVideos = ref(new Set())
 const lightboxVideo = ref(null)
 const lightboxPreview = ref(null)
 const deleteTarget = ref(null)
+const coverLoadingId = ref(null)
+const coverDoneId = ref(null)
 
 onMounted(async () => {
   await loadFolder()
@@ -106,16 +114,21 @@ function navigateLightbox(direction) {
   lightboxPreview.value = previews[newIdx]
 }
 
-function formatDuration(seconds) {
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
 function formatSize(bytes) {
   if (!bytes) return ''
   const gb = bytes / (1024 * 1024 * 1024)
   return gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${(bytes / (1024 * 1024)).toFixed(0)} MB`
+}
+
+async function setCoverFromThumb(preview) {
+  coverLoadingId.value = preview.id
+  try {
+    await api.setCover(folder.value.id, String(preview.id))
+    coverDoneId.value = preview.id
+    setTimeout(() => { coverDoneId.value = null }, 1500)
+    await loadFolder()
+  } catch (e) { alert('设置封面失败') }
+  finally { coverLoadingId.value = null }
 }
 
 function confirmDeleteVideo(video) {
@@ -155,6 +168,11 @@ async function doDeleteVideo() {
 .preview-label { position: absolute; bottom: 4px; left: 4px; font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,0.7); color: #ccc; }
 .actor-tag { position: absolute; bottom: 4px; right: 4px; font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(79,195,247,0.7); color: #000; }
 .no-previews { width: 100%; color: #666; font-size: 13px; padding: 20px 0; text-align: center; }
+.btn-thumb-cover { position: absolute; top: 4px; right: 4px; padding: 2px 8px; background: rgba(0,0,0,0.7); color: #4fc3f7; border: 1px solid rgba(79,195,247,0.4); border-radius: 4px; cursor: pointer; font-size: 10px; opacity: 0; transition: opacity 0.2s; }
+.preview-thumb:hover .btn-thumb-cover { opacity: 1; }
+.btn-thumb-cover:hover { background: #4fc3f7; color: #000; }
+.btn-thumb-cover:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-thumb-cover.done { background: rgba(46,125,50,0.8); color: #a5d6a7; border-color: #2e7d32; }
 .btn-delete-video { margin-top: 8px; padding: 6px 16px; background: none; border: 1px solid #f44336; color: #f44336; border-radius: 6px; cursor: pointer; font-size: 12px; }
 .btn-delete-video:hover { background: #f44336; color: #fff; }
 </style>

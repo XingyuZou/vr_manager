@@ -130,7 +130,7 @@ px, py = angles_to_pixel(yaw, pitch, img_width, img_height)
 ```python
 import onnxruntime as ort
 
-providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+providers = ["DmlExecutionProvider", "CPUExecutionProvider"]
 session = ort.InferenceSession("model.onnx", providers=providers)
 ```
 

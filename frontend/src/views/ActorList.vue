@@ -44,6 +44,7 @@
 <script setup>
 import { ref, onMounted, nextTick } from 'vue'
 import { api } from '../api/index.js'
+import { formatDuration } from '../utils/format.js'
 
 const actors = ref([])
 const editingId = ref(null)
@@ -99,11 +100,6 @@ async function saveName(actor) {
   editingId.value = null
 }
 
-function formatDuration(s) {
-  const m = Math.floor(s / 60)
-  const sec = Math.floor(s % 60)
-  return `${m}:${String(sec).padStart(2, '0')}`
-}
 </script>
 
 <style scoped>

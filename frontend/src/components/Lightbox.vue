@@ -6,9 +6,11 @@
       <img :src="imageUrl" />
       <div class="lightbox-info">
         <span class="lightbox-type">{{ preview.type }}</span>
-        <span>{{ formatTime(preview.timestamp) }}</span>
+        <span>{{ formatDuration(preview.timestamp) }}</span>
         <span>FOV: {{ preview.fov }}°</span>
-        <button class="btn-cover" @click="setAsCover">设为封面</button>
+        <button class="btn-cover" :class="{ done: coverDone }" :disabled="coverLoading" @click="setAsCover">
+          {{ coverDone ? '已设置 ✓' : coverLoading ? '...' : '设为封面' }}
+        </button>
       </div>
       <div class="lightbox-dots">
         <span v-for="(p, i) in allPreviews" :key="p.id"
@@ -21,8 +23,9 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 import { api } from '../api/index.js'
+import { formatDuration } from '../utils/format.js'
 
 const props = defineProps({
   video: Object,
@@ -36,19 +39,21 @@ const emit = defineEmits(['close', 'navigate', 'coverSet'])
 const imageUrl = computed(() => api.getPreviewUrl(props.preview.id))
 const currentIndex = computed(() => props.allPreviews.findIndex(p => p.id === props.preview.id))
 
+const coverLoading = ref(false)
+const coverDone = ref(false)
+
 async function setAsCover() {
   if (!props.folderId) return
+  coverLoading.value = true
   try {
     await api.setCover(props.folderId, String(props.preview.id))
+    coverDone.value = true
+    setTimeout(() => { coverDone.value = false }, 1500)
     emit('coverSet')
   } catch (e) { alert('设置封面失败') }
+  finally { coverLoading.value = false }
 }
 
-function formatTime(s) {
-  const m = Math.floor(s / 60)
-  const sec = Math.floor(s % 60)
-  return `${m}:${String(sec).padStart(2, '0')}`
-}
 </script>
 
 <style scoped>
@@ -65,6 +70,8 @@ function formatTime(s) {
 .lightbox-dots { display: flex; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #555; cursor: pointer; }
 .dot.active { background: #4fc3f7; }
-.btn-cover { padding: 2px 10px; background: rgba(79,195,247,0.2); color: #4fc3f7; border: 1px solid #4fc3f7; border-radius: 4px; cursor: pointer; font-size: 11px; }
-.btn-cover:hover { background: #4fc3f7; color: #000; }
+.btn-cover { padding: 2px 10px; background: rgba(79,195,247,0.2); color: #4fc3f7; border: 1px solid #4fc3f7; border-radius: 4px; cursor: pointer; font-size: 11px; transition: all 0.2s; }
+.btn-cover:hover:not(:disabled) { background: #4fc3f7; color: #000; }
+.btn-cover:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-cover.done { background: rgba(46,125,50,0.6); color: #a5d6a7; border-color: #2e7d32; }
 </style>

@@ -5,7 +5,7 @@
 import os
 import cv2
 import numpy as np
-from pathlib import Path
+
 
 from core.candidate import FrameCandidate
 from core.video import extract_frames_at_timestamps, get_video_info, get_keyframe_timestamps, pick_evenly
@@ -249,11 +249,6 @@ class Engine:
               f"imwrite={_t_write:.1f}s ({_t_write/n*1000:.0f}ms/frame), "
               f"total={_t_total:.1f}s")
         return results
-
-    def get_face_embeddings(self, candidates: list[FrameCandidate]) -> list[np.ndarray]:
-        """从候选帧中提取所有有 embedding 的人脸特征向量。"""
-        return [c.face_embedding for c in candidates
-                if c.face_embedding is not None and c.type == "face_closeup"]
 
     def get_face_plugin(self):
         """获取已加载的 face 插件实例。"""

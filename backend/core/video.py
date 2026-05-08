@@ -5,7 +5,7 @@
 
 import os
 import subprocess
-import sys
+
 import numpy as np
 import cv2
 
@@ -457,15 +457,6 @@ def pick_evenly(items: list[float], n: int) -> list[float]:
     return [items[int(round(i * step))] for i in range(n)]
 
 
-def extract_single_frame(filepath: str, timestamp: float) -> np.ndarray | None:
-    """从视频提取单帧（全分辨率），用于最终渲染。复用批量函数。"""
-    frames = extract_frames_at_timestamps(filepath, [timestamp], detect_size=None)
-    return frames[0][0] if frames else None
 
 
-def is_blurry(frame: np.ndarray, threshold: float = 50.0) -> bool:
-    """Laplacian 方差模糊检测。阈值降低以适应 VR 半球图。"""
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    laplacian_var = cv2.Laplacian(gray, cv2.CV_64F).var()
-    return laplacian_var < threshold
 
