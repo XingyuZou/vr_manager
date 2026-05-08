@@ -3,6 +3,7 @@
     <div class="toolbar">
       <h2>电影列表</h2>
       <div class="toolbar-actions">
+        <input v-model="searchQuery" class="search-input" placeholder="搜索文件夹..." />
         <select v-model="sortKey" class="sort-select">
           <option value="name-asc">名称 ↑</option>
           <option value="name-desc">名称 ↓</option>
@@ -54,6 +55,7 @@ import { api } from '../api/index.js'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const folders = ref([])
+const searchQuery = ref('')
 const sortKey = ref(sessionStorage.getItem('homeSortKey') || 'name-asc')
 const queuedNames = ref(new Set())
 const hasActiveTask = ref(false)
@@ -63,7 +65,10 @@ const renderHeight = ref(1080)
 const coverAspectRatio = computed(() => `${renderWidth.value} / ${renderHeight.value}`)
 
 const sortedFolders = computed(() => {
-  const list = [...folders.value]
+  const q = searchQuery.value.toLowerCase().trim()
+  let list = folders.value
+  if (q) { list = list.filter(f => f.name.toLowerCase().includes(q)) }
+  list = [...list]
   const [field, order] = sortKey.value.split('-')
   if (field === 'name') {
     list.sort((a, b) => a.name.localeCompare(b.name) * (order === 'asc' ? 1 : -1))
@@ -145,6 +150,9 @@ async function doDelete() {
 .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
 .toolbar h2 { font-size: 22px; font-weight: 600; }
 .toolbar-actions { display: flex; gap: 10px; align-items: center; }
+.search-input { padding: 6px 12px; background: #1a1a1a; color: #ccc; border: 1px solid #444; border-radius: 6px; font-size: 13px; width: 180px; outline: none; }
+.search-input:focus { border-color: #4fc3f7; }
+.search-input::placeholder { color: #666; }
 .sort-select { padding: 6px 10px; background: #1a1a1a; color: #ccc; border: 1px solid #444; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .sort-select:focus { outline: none; border-color: #4fc3f7; }
 .btn { padding: 8px 20px; background: #4fc3f7; color: #000; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; }
