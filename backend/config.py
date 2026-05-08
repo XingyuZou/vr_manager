@@ -41,15 +41,18 @@ def update_config(data):
     _deep_merge(_config, data)
     with open(_config_path(), "w", encoding="utf-8") as f:
         yaml.dump(_config, f, allow_unicode=True, default_flow_style=False, sort_keys=False)
-    if "paths" in data:
-        try:
-            from api.folders import _engine
+    try:
+        from api.folders import _engine
+        if "paths" in data:
             if "video_root" in data["paths"]:
                 _engine.video_root = data["paths"]["video_root"]
             if "preview_dir" in data["paths"]:
                 _engine.preview_dir = data["paths"]["preview_dir"]
-        except ImportError:
-            pass
+        if "face_scan" in data:
+            _engine.config = _config
+            _engine._load_plugins()
+    except ImportError:
+        pass
 
 
 def _deep_merge(base, updates):

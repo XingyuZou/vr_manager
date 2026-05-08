@@ -8,7 +8,8 @@ import os
 import urllib.request
 import numpy as np
 import cv2
-from sklearn.cluster import DBSCAN
+import hdbscan
+from scipy.spatial.distance import squareform, pdist
 
 from plugins.base import PreviewPlugin
 from core.candidate import FrameCandidate
@@ -185,21 +186,17 @@ class FacePlugin(PreviewPlugin):
 
 
     def _extract_embedding(self, face_crop: np.ndarray) -> np.ndarray | None:
-        """提取人脸特征向量（GPU ArcFace 或 CPU fallback）。"""
-        if self.embed_sess is not None:
-            blob = cv2.resize(face_crop, (112, 112))
-            blob = blob.astype(np.float32) / 255.0
-            blob = np.transpose(blob, (2, 0, 1))
-            blob = (blob - 0.5) / 0.5
-            blob = np.expand_dims(blob, axis=0)
-            input_name = self.embed_sess.get_inputs()[0].name
-            emb = self.embed_sess.run(None, {input_name: blob})[0]
-            return emb.flatten()
-
-        # CPU fallback: 简单的像素直方图特征
-        gray = cv2.cvtColor(face_crop, cv2.COLOR_BGR2GRAY)
-        gray = cv2.resize(gray, (64, 64))
-        return gray.flatten().astype(np.float32) / 255.0
+        """提取人脸特征向量（GPU ArcFace）。无 GPU 时返回 None，不参与聚类。"""
+        if self.embed_sess is None:
+            return None
+        blob = cv2.resize(face_crop, (112, 112))
+        blob = blob.astype(np.float32) / 255.0
+        blob = np.transpose(blob, (2, 0, 1))
+        blob = (blob - 0.5) / 0.5
+        blob = np.expand_dims(blob, axis=0)
+        input_name = self.embed_sess.get_inputs()[0].name
+        emb = self.embed_sess.run(None, {input_name: blob})[0]
+        return emb.flatten()
 
     def score_frame(
         self,
@@ -255,7 +252,7 @@ class FacePlugin(PreviewPlugin):
     def cluster_actors(self) -> list[dict]:
         print(f"[Face] Video summary: {self._frame_count} frames with faces, "
               f"{self._total_faces} faces total, {len(self.all_embeddings)} embeddings")
-        if len(self.all_embeddings) < 2:
+        if len(self.all_embeddings) < 3:
             return []
 
         embeddings = np.array([e[0] for e in self.all_embeddings])
@@ -263,8 +260,30 @@ class FacePlugin(PreviewPlugin):
         norms[norms == 0] = 1.0
         embeddings = embeddings / norms
 
-        clustering = DBSCAN(eps=0.3, min_samples=3, metric="cosine").fit(embeddings)
-        labels = clustering.labels_
+        # HDBSCAN 自适应密度聚类 + 同一帧互斥约束
+        frame_ids = np.array([e[1] for e in self.all_embeddings])
+        dist_matrix = squareform(pdist(embeddings, metric='euclidean'))
+        same_frame = frame_ids[:, None] == frame_ids[None, :]
+        np.fill_diagonal(same_frame, False)
+        dist_matrix[same_frame] = 1e6
+
+        clusterer = hdbscan.HDBSCAN(
+            min_cluster_size=3,
+            min_samples=2,
+            metric='precomputed',
+            cluster_selection_epsilon=0.2,
+        ).fit(dist_matrix)
+
+        labels = clusterer.labels_
+        probs = clusterer.probabilities_
+        # 高置信度噪声点软分配到最近簇
+        if hasattr(clusterer, 'all_points_membership_vectors_'):
+            for i, label in enumerate(labels):
+                if label == -1 and probs[i] > 0.6:
+                    mem = clusterer.all_points_membership_vectors_[i]
+                    best = np.argmax(mem)
+                    if mem[best] > 0.6:
+                        labels[i] = best
 
         actor_groups = {}
         for i, label in enumerate(labels):
@@ -288,8 +307,10 @@ class FacePlugin(PreviewPlugin):
 
         for info in actor_groups.values():
             info["sample_embedding"] = np.mean(info["embeddings"], axis=0)
-            info.pop("best_score", None)
-            info.pop("embeddings", None)
+
+        for g in actor_groups.values():
+            g.pop("best_score", None)
+            g.pop("embeddings", None)
 
         return list(actor_groups.values())
 
