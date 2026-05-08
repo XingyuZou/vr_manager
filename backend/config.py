@@ -48,9 +48,7 @@ def update_config(data):
                 _engine.video_root = data["paths"]["video_root"]
             if "preview_dir" in data["paths"]:
                 _engine.preview_dir = data["paths"]["preview_dir"]
-        if "face_scan" in data:
-            _engine.config = _config
-            _engine._load_plugins()
+
     except ImportError:
         pass
 

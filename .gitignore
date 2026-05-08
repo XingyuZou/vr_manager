@@ -29,14 +29,11 @@ venv/
 Thumbs.db
 .DS_Store
 
-# Large ML models (auto-downloaded)
-backend/plugins/face/models/arcface.onnx
-
 # Previews output
 previews/
 
 # Logs
 *.log
-avatars/
-avatars/
+
+# User config
 backend/config.yaml

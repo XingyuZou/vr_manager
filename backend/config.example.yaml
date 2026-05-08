@@ -2,13 +2,10 @@ preview:
   total: 10
   quotas:
     uniform: 6
-face_scan:
-  enabled: true
 view:
   yaw: 90
   pitch: 90
   fov: 90
-  face_fov: 65
 render:
   width: 1920
   height: 1080
@@ -17,9 +14,7 @@ paths:
   preview_dir: D:\trae_code\vr_manager\previews
 gpu:
   enabled: true
-  device_id: 0
 sample:
   density: 1.0
-  face_density: 3
 detect_width: 2048
 detect_height: 1024

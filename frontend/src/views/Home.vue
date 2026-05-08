@@ -30,9 +30,7 @@
             <p v-if="folder.video_code" class="card-code">{{ folder.video_code }}</p>
             <p v-if="folder.scanned">{{ folder.video_count }} 个视频</p>
             <p v-else class="unscanned-hint">点击"生成预览"开始</p>
-            <div v-if="folder.actors && folder.actors.length" class="card-actors">
-              <span v-for="a in folder.actors" :key="a" class="actor-tag-sm">{{ a }}</span>
-            </div>
+
           </div>
         </div>
         <div class="card-actions">
@@ -43,7 +41,7 @@
             <button class="btn-dropdown" @click="toggleMenu(folder.name)">▾</button>
             <div v-if="openMenu === folder.name" class="dropdown-menu">
               <button @click="clearPreviews(folder); openMenu = null">清理预览图</button>
-              <button @click="clearActors(folder); openMenu = null">清理演员标签</button>
+
             </div>
           </div>
           <button v-if="folder.scanned" class="btn-delete" @click.stop="confirmDelete(folder)" title="删除文件夹">×</button>
@@ -154,13 +152,6 @@ async function clearPreviews(folder) {
   } catch (e) { alert('清理预览失败: ' + e.message) }
 }
 
-async function clearActors(folder) {
-  try {
-    await api.clearActors(folder.id)
-    await loadFolders()
-  } catch (e) { alert('清理演员失败: ' + e.message) }
-}
-
 function confirmDelete(folder) {
   deleteTarget.value = folder
 }
@@ -207,8 +198,7 @@ async function doDelete() {
 .btn-scan:hover:not(:disabled) { background: #4fc3f7; }
 .btn-delete { width: 24px; height: 24px; border: none; border-radius: 50%; background: rgba(0,0,0,0.7); color: #f44336; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .unscanned-hint { color: #f9a825; }
-.card-actors { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
-.actor-tag-sm { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(79,195,247,0.15); color: #4fc3f7; white-space: nowrap; }
+
 .dropdown { position: relative; }
 .btn-dropdown { padding: 4px 8px; background: rgba(255,255,255,0.05); color: #888; border: 1px solid #444; border-radius: 4px; cursor: pointer; font-size: 12px; line-height: 1; }
 .btn-dropdown:hover { color: #ccc; border-color: #888; }

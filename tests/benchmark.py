@@ -234,60 +234,6 @@ class EncodeStage(BenchmarkStage):
         return elapsed
 
 
-# ─── 预留阶段（face 插件启用后可用）──────────────────────
-
-class FaceDetectStage(BenchmarkStage):
-    """人脸检测 + 嵌入提取（需 face 插件）。"""
-    name = "face_detect"
-    enabled = False
-
-    def setup(self, engine, video_path, ctx):
-        self.face_plugin = engine.get_face_plugin()
-        if self.face_plugin:
-            self.face_plugin.reset()
-
-    def run(self, engine, video_path, ctx):
-        if not self.face_plugin:
-            print("      (face plugin not loaded, skipping)")
-            return 0
-        frames = ctx.get("frames", [])
-        if not frames:
-            return 0
-        import numpy as np
-        from core.lr180 import split_lr180
-        t0 = time.perf_counter()
-        for frame, frame_idx, ts in frames:
-            if frame is not None:
-                hemi = split_lr180(frame)
-                faces = self.face_plugin._detect_faces(hemi)
-                for face in faces:
-                    x, y, fw, fh = face["bbox"]
-                    roi = hemi[max(0,int(y)):min(hemi.shape[0],int(y+fh)),
-                               max(0,int(x)):min(hemi.shape[1],int(x+fw))]
-                    if roi.size > 0:
-                        self.face_plugin._extract_embedding(roi)
-        return (time.perf_counter() - t0) * 1000
-
-
-class ClusteringStage(BenchmarkStage):
-    """DBSCAN 演员聚类（需 face 插件）。"""
-    name = "clustering"
-    enabled = False
-
-    def setup(self, engine, video_path, ctx):
-        self.face_plugin = engine.get_face_plugin()
-
-    def run(self, engine, video_path, ctx):
-        if not self.face_plugin:
-            print("      (face plugin not loaded, skipping)")
-            return 0
-        t0 = time.perf_counter()
-        clusters = self.face_plugin.cluster_actors()
-        elapsed = (time.perf_counter() - t0) * 1000
-        ctx["actor_count"] = len(clusters)
-        return elapsed
-
-
 # ─── 默认阶段组合 ────────────────────────────────────────
 
 def default_stages() -> list[BenchmarkStage]:
@@ -297,8 +243,6 @@ def default_stages() -> list[BenchmarkStage]:
         FFmpegExtractStage(),
         RemapStage(),
         EncodeStage(),
-        FaceDetectStage(),   # enabled=False，预留
-        ClusteringStage(),   # enabled=False，预留
     ]
 
 

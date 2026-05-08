@@ -2,7 +2,7 @@
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'backend'))
 from db import get_session
-from models import Folder, Video, Preview, VideoActor
+from models import Folder, Video
 
 s = get_session()
 f = s.query(Folder).filter(Folder.name == 'NKKVR-085').first()
