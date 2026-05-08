@@ -605,14 +605,9 @@ def _run_scan(folder, session):
                     actor_counts: dict[int, int] = {}
                     for c in candidates:
                         if c.type == "face_closeup" and c.face_embedding is not None:
-                            actor_id, sim = _find_matching_actor(c.face_embedding, actor_map, actor_id_map, session)
+                            actor_id = _find_matching_actor(c.face_embedding, actor_map, actor_id_map)
                             if actor_id:
                                 actor_counts[actor_id] = actor_counts.get(actor_id, 0) + 1
-                                # 已确认演员：保存嵌入为参考供后续比对
-                                if sim > 0.8:
-                                    actor = session.query(Actor).get(actor_id)
-                                    if actor and not actor.name.startswith("演员"):
-                                        _save_actor_references(actor_id, [c.face_embedding], session)
                     for actor_id, count in actor_counts.items():
                         fa = session.query(FolderActor).filter(
                             FolderActor.folder_id == folder.id,
@@ -716,32 +711,17 @@ def _run_scan(folder, session):
         pass
 
 
-def _find_matching_actor(embedding, actor_map, actor_id_map, session):
-    """根据 embedding 匹配最相似的已确认演员（ActorReference），其次匹配当前扫描的新候选演员（actor_map）。
-    返回 (actor_id, confidence) 或 (None, 0)。"""
+def _find_matching_actor(embedding, actor_map, actor_id_map):
+    """根据 embedding 匹配 actor_map 中最相似的演员。返回 actor_id 或 None。"""
     import numpy as np
     if embedding is None:
-        return None, 0
+        return None
 
     flat = embedding.flatten()
     norm_e = np.linalg.norm(flat) + 1e-8
-
-    # 1. 优先匹配已确认演员（有 ActorReference 的）
-    from models import ActorReference
-    refs = session.query(ActorReference).all()
     best_actor = None
     best_sim = -1.0
-    for ref in refs:
-        ref_vec = np.frombuffer(ref.embedding, dtype=np.float32)
-        sim = np.dot(flat, ref_vec) / (norm_e * (np.linalg.norm(ref_vec) + 1e-8))
-        if sim > best_sim:
-            best_sim = sim
-            best_actor = ref.actor_id
 
-    if best_sim > 0.8:
-        return best_actor, best_sim
-
-    # 2. 回退匹配当前扫描的 DBSCAN 候选演员
     for label, info in actor_map.items():
         sample = info.get("sample_embedding")
         if sample is None:
@@ -751,23 +731,7 @@ def _find_matching_actor(embedding, actor_map, actor_id_map, session):
             best_sim = sim
             best_actor = actor_id_map.get(label)
 
-    threshold = 0.75
-    return (best_actor, best_sim) if best_sim > threshold else (None, best_sim)
-
-
-def _save_actor_references(actor_id, embeddings, session):
-    """为已确认演员保存参考嵌入（最多 20 条）。"""
-    import numpy as np
-    from models import ActorReference
-    existing = session.query(ActorReference).filter(
-        ActorReference.actor_id == actor_id
-    ).count()
-    if existing >= 20:
-        return
-    for emb in embeddings[:20 - existing]:
-        normed = emb.flatten()
-        normed = normed / (np.linalg.norm(normed) + 1e-8)
-        session.add(ActorReference(actor_id=actor_id, embedding=normed.astype(np.float32).tobytes()))
+    return best_actor if best_sim > 0.75 else None
 
 
 # 启动扫描工作线程

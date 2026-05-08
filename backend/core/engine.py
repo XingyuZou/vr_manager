@@ -46,6 +46,8 @@ class Engine:
         plugins_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "plugins")
         quotas = self.config.get("preview", {}).get("quotas", {})
 
+        self.plugins.clear()  # 热重载时先清空旧插件
+
         for item in sorted(os.listdir(plugins_dir)):
             item_path = os.path.join(plugins_dir, item)
             if not os.path.isdir(item_path) or item.startswith("_"):

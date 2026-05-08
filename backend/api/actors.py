@@ -91,17 +91,8 @@ def update_actor(actor_id):
         if not actor:
             return jsonify({"error": "Actor not found"}), 404
 
-        was_pending = actor.name.startswith("演员")
         if "name" in data:
             actor.name = data["name"]
-
-        # 首次命名：将质心嵌入存为参考，后续扫描用参考比对
-        if was_pending and actor.face_encoding:
-            import numpy as np
-            from models import ActorReference
-            emb = np.frombuffer(actor.face_encoding, dtype=np.float32)
-            emb = emb / (np.linalg.norm(emb) + 1e-8)
-            session.add(ActorReference(actor_id=actor.id, embedding=emb.astype(np.float32).tobytes()))
 
         if "merge_ids" in data:
             for merge_id in data["merge_ids"]:

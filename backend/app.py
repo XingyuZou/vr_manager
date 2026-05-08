@@ -36,10 +36,6 @@ def startup_cleanup():
              "folder_id INTEGER NOT NULL REFERENCES folders(id), "
              "actor_id INTEGER NOT NULL REFERENCES actors(id), "
              "appearance_count INTEGER DEFAULT 1)"),
-            ("CREATE TABLE IF NOT EXISTS actor_references ("
-             "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-             "actor_id INTEGER NOT NULL REFERENCES actors(id), "
-             "embedding BLOB NOT NULL)"),
         ]
         for m in migrations:
             try:

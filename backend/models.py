@@ -67,7 +67,6 @@ class Actor(Base):
     previews = relationship("Preview", back_populates="actor")
     video_actors = relationship("VideoActor", back_populates="actor", cascade="all, delete-orphan")
     folder_actors = relationship("FolderActor", back_populates="actor", cascade="all, delete-orphan")
-    references = relationship("ActorReference", back_populates="actor", cascade="all, delete-orphan")
 
 
 class VideoActor(Base):
@@ -94,12 +93,3 @@ class FolderActor(Base):
     actor = relationship("Actor", back_populates="folder_actors")
 
 
-class ActorReference(Base):
-    """演员的多张参考嵌入（用于比对匹配）。"""
-    __tablename__ = "actor_references"
-
-    id = Column(Integer, primary_key=True)
-    actor_id = Column(Integer, ForeignKey("actors.id"), nullable=False)
-    embedding = Column(LargeBinary, nullable=False)
-
-    actor = relationship("Actor", back_populates="references")
