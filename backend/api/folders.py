@@ -11,6 +11,23 @@ import queue
 import threading
 import time
 import cv2
+import re
+
+# 番号提取正则：去标签后匹配 [数字]字母前缀-数字
+_VIDEO_CODE_RE = re.compile(r'(\d*[a-z]{2,6})[\s-]*(\d{2,5})', re.IGNORECASE)
+
+def extract_video_code(name: str) -> str | None:
+    """从文件夹名或文件名中提取番号。如 'DSVR-1702-A' → 'DSVR-1702'。"""
+    name = os.path.splitext(name)[0]  # 去扩展名
+    name = name.split('@')[-1]         # 去 site@ 或 中文@
+    name = re.sub(r'^\[.*?\]', '', name)  # 去 [tags]
+    name = name.strip()
+    m = _VIDEO_CODE_RE.search(name)
+    if not m:
+        return None
+    prefix = m.group(1).upper()
+    number = str(int(m.group(2)))  # 去前导零
+    return f"{prefix}-{number}"
 
 folders_bp = Blueprint("folders", __name__)
 _engine = Engine()
@@ -89,7 +106,8 @@ def _resolve_folder(session, task):
         return None
     folder = session.query(Folder).filter(Folder.name == task["name"]).first()
     if folder is None:
-        folder = Folder(path=folder_path, name=task["name"])
+        code = extract_video_code(task["name"])
+        folder = Folder(path=folder_path, name=task["name"], video_code=code)
         session.add(folder)
         session.flush()
     return folder
@@ -164,6 +182,7 @@ def list_folders():
                         "name": db_entry.name,
                         "path": db_entry.path,
                         "cover_image": db_entry.cover_image,
+                        "video_code": db_entry.video_code or extract_video_code(db_entry.name),
                         "video_count": video_count,
                         "scanned": True,
                         "mtime": mtime,
@@ -501,6 +520,10 @@ def _run_scan(folder, session):
             break
 
     skip_uniform = has_uniform and not new_videos
+
+    # 补全已有文件夹的番号
+    if not folder.video_code:
+        folder.video_code = extract_video_code(folder.name)
 
     # 人脸检测管线（始终运行，如果 face 插件加载了）
     face_plugin = _engine.get_face_plugin()

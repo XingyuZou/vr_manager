@@ -3,6 +3,7 @@
     <div class="toolbar">
       <button class="back-btn" @click="$router.push('/')">← 返回</button>
       <h2>{{ folder.name }}</h2>
+      <span v-if="folder.video_code" class="video-code">{{ folder.video_code }}</span>
       <div v-if="folder.actors && folder.actors.length" class="folder-actors">
         <span v-for="a in folder.actors" :key="a.id" class="actor-tag">{{ a.name }}</span>
       </div>
@@ -175,6 +176,7 @@ async function doDeleteVideo() {
 .preview-thumb:hover { border-color: #4fc3f7; }
 .preview-thumb img { width: 100%; aspect-ratio: 16/10; object-fit: cover; display: block; }
 .preview-label { position: absolute; bottom: 4px; left: 4px; font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,0.7); color: #ccc; }
+.video-code { font-size: 13px; color: #888; background: #222; padding: 2px 10px; border-radius: 4px; font-family: monospace; }
 .folder-actors { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
 .folder-actors .actor-tag { font-size: 11px; padding: 2px 10px; border-radius: 12px; background: rgba(79,195,247,0.2); color: #4fc3f7; border: 1px solid rgba(79,195,247,0.3); }
 .actor-tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(79,195,247,0.7); color: #000; }

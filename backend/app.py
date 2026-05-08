@@ -29,6 +29,7 @@ def startup_cleanup():
         # DB 迁移：确保新列/新表存在
         from sqlalchemy import text
         migrations = [
+            "ALTER TABLE folders ADD COLUMN video_code VARCHAR",
             "ALTER TABLE actors ADD COLUMN avatar_path VARCHAR",
             ("CREATE TABLE IF NOT EXISTS folder_actors ("
              "id INTEGER PRIMARY KEY AUTOINCREMENT, "

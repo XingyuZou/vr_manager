@@ -27,6 +27,7 @@
           </div>
           <div class="card-info">
             <h3>{{ folder.name }}</h3>
+            <p v-if="folder.video_code" class="card-code">{{ folder.video_code }}</p>
             <p v-if="folder.scanned">{{ folder.video_count }} 个视频</p>
             <p v-else class="unscanned-hint">点击"生成预览"开始</p>
             <div v-if="folder.actors && folder.actors.length" class="card-actors">
@@ -196,6 +197,7 @@ async function doDelete() {
 .card-info { padding: 12px; }
 .card-info h3 { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-info p { font-size: 12px; color: #888; margin-top: 4px; }
+.card-code { color: #4fc3f7 !important; font-family: monospace; }
 .card-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 6px; align-items: center; opacity: 0; transition: opacity 0.2s; }
 .movie-card-wrapper:hover .card-actions { opacity: 1; }
 .btn-scan { padding: 4px 10px; background: rgba(79, 195, 247, 0.85); color: #000; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; white-space: nowrap; }

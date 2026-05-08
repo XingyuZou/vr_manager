@@ -12,6 +12,7 @@ class Folder(Base):
     path = Column(String, unique=True, nullable=False)
     name = Column(String, nullable=False)
     cover_image = Column(String, nullable=True)
+    video_code = Column(String, nullable=True)  # 番号（如 DSVR-1702）
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc),
                         onupdate=lambda: datetime.now(timezone.utc))
