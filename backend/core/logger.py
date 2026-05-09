@@ -24,7 +24,7 @@ def setup(level: str = "INFO"):
     file_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
     file_handler.setFormatter(fmt)
 
-    console_handler = logging.StreamHandler(sys.stderr)
+    console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setFormatter(fmt)
 
     root = logging.getLogger()

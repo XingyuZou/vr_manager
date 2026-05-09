@@ -88,7 +88,6 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
 import { api } from '../api/index.js'
 import Lightbox from '../components/Lightbox.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'

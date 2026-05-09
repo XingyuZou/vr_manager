@@ -109,7 +109,6 @@ def startup_cleanup():
 
         # 清理孤儿演员（无任何 FolderActor 关联）
         from models import Actor, FolderActor
-        from api.folders import extract_video_code as _evc
         linked = set(r[0] for r in session.query(FolderActor.actor_uuid).distinct().all())
         orphan_actors = session.query(Actor).filter(Actor.uuid.notin_(linked)).all() if linked else session.query(Actor).all()
         for a in orphan_actors:

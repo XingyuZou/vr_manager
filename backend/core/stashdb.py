@@ -2,7 +2,6 @@
 import os
 import json
 import struct
-import time
 import urllib.request
 import urllib.error
 from core.logger import get

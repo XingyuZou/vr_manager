@@ -123,8 +123,6 @@ h3 { margin: 16px 0 8px; font-size: 15px; color: #888; border-bottom: 1px solid 
 }
 .form-group input:focus { border-color: #4fc3f7; outline: none; }
 .hint { font-size: 12px; color: #666; }
-.checkbox-label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; color: #ccc; }
-.checkbox-label input[type="checkbox"] { width: 16px; height: 16px; accent-color: #4fc3f7; }
 .form-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .form-actions button {
   padding: 8px 20px; border: none; border-radius: 6px;

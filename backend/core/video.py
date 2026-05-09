@@ -7,7 +7,6 @@ import os
 import subprocess
 
 import numpy as np
-import cv2
 from core.logger import get
 log = get(__name__)
 
@@ -123,67 +122,6 @@ def _decode_with_ffmpeg(filepath: str, fps: float, use_gpu: bool,
         return None, 0, 0, stderr
 
     return proc, out_w, out_h, None
-
-
-def stream_frames(filepath: str, interval: float = 2.0,
-                  detect_size: tuple[int, int] | None = None):
-    """
-    流式解码视频，按间隔采样帧。优先 GPU，失败回退 CPU。
-    若指定 detect_size，缩放由 ffmpeg GPU 侧完成，pipe 只传小图。
-
-    Yields:
-        (frame_ndarray, frame_index, timestamp_seconds)
-    """
-    info = get_video_info(filepath)
-    if info["duration"] == 0:
-        log.info(f"[Video] Cannot read video info: {filepath}")
-        return
-
-    fps = 1.0 / interval
-
-    codec = info.get("codec", "?")
-    # 先尝试 GPU
-    proc, width, height, err = _decode_with_ffmpeg(filepath, fps, use_gpu=True, scale=detect_size)
-    if proc is None:
-        if err:
-            log.info(f"[Video] GPU({codec}): {err[:200]}")
-            log.info(f"[Video] Falling back to CPU...")
-        proc, width, height, err = _decode_with_ffmpeg(filepath, fps, use_gpu=False, scale=detect_size)
-        if proc is None:
-            log.error(f"[Video] CPU also failed: {err[:200] if err else 'unknown'}")
-            return
-    else:
-        log.info(f"[Video] Stream decode ({codec}): {width}x{height}")
-
-    raw_frame_size = width * height * 3
-    frame_index = 0
-
-    try:
-        while True:
-            raw = proc.stdout.read(raw_frame_size)
-            if len(raw) < raw_frame_size:
-                break
-
-            frame = np.frombuffer(raw, dtype=np.uint8).reshape((height, width, 3))
-            timestamp = frame_index * interval
-
-            yield frame, frame_index, timestamp
-            frame_index += 1
-
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-
-    if frame_index == 0:
-        stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-        if stderr:
-            log.info(f"[Video] No frames decoded. FFmpeg: {stderr[:500]}")
-        else:
-            log.info(f"[Video] No frames decoded from {filepath}")
 
 
 def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size):
@@ -457,8 +395,4 @@ def pick_evenly(items: list[float], n: int) -> list[float]:
         return items
     step = (len(items) - 1) / (n - 1) if n > 1 else 0
     return [items[int(round(i * step))] for i in range(n)]
-
-
-
-
 

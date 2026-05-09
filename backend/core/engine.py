@@ -4,8 +4,6 @@
 
 import os
 import cv2
-import numpy as np
-
 
 from core.candidate import FrameCandidate
 from core.video import extract_frames_at_timestamps, get_video_info, get_keyframe_timestamps, pick_evenly
@@ -239,5 +237,3 @@ class Engine:
 
         return all_results
 
-    def cleanup(self):
-        pass

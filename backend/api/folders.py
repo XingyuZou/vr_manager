@@ -10,7 +10,6 @@ import json
 import shutil
 import queue
 import threading
-import sys
 import time
 import re
 
@@ -46,7 +45,7 @@ _engine.set_phase_callback(_on_phase)
 _scan_queue = queue.Queue()
 _state = {
     "active": False,
-    "current": None,    # {"type":..., "name":..., "progress":..., "phase": "uniform"/"face"/"clustering"}
+    "current": None,    # {"type":..., "name":..., "progress":..., "phase": "uniform"}
     "queue": [],
     "history": [],      # 最近 20 条 [{"name":..., "status":"done"/"error", "time":...}]
 }
@@ -125,7 +124,6 @@ def _do_scan_all(session, progress_cb):
     for i, entry in enumerate(entries):
         if _cancel_flag:
             break
-        task_name = f"全部扫描" if "全部扫描" not in str(progress_cb) else ""
         progress_cb(f"{i+1}/{len(entries)}", entry)
         folder = _resolve_folder(session, {"type": "folder_name", "name": entry})
         if folder:
@@ -472,7 +470,6 @@ def _sync_actors(folder, metadata: dict, session):
 def _do_fetch_all_metadata(session):
     """批量拉取所有缺少元数据的文件夹。"""
     from core.stashdb import fetch_scene, clear_cache
-    import time as _time
 
     folders = session.query(Folder).all()
     targets = []
@@ -501,15 +498,14 @@ def _do_fetch_all_metadata(session):
             _sync_actors(folder, meta, session)
         session.commit()
         if i < total - 1:
-            _time.sleep(2)
+            time.sleep(2)
 
 
 @folders_bp.route("/disk-usage", methods=["GET"])
 def disk_usage():
     """返回 video_root 所在磁盘的使用情况。"""
-    import shutil as _shutil
     try:
-        usage = _shutil.disk_usage(_engine.video_root)
+        usage = shutil.disk_usage(_engine.video_root)
         return jsonify({
             "total": usage.total,
             "used": usage.used,
@@ -636,7 +632,6 @@ def _run_scan(folder, session):
             has_uniform = True
             break
 
-    skip_uniform = has_uniform and not new_videos
 
     # 补全已有文件夹的番号
     folder.video_code = extract_video_code(folder.name)

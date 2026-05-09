@@ -35,6 +35,10 @@ metadata/
 
 # Logs
 *.log
+backend/logs/
+
+# Test artifacts
+tests/ffmpeg_debug_*
 
 # User config
 backend/config.yaml

@@ -2,7 +2,7 @@
 
 from flask import Blueprint, jsonify
 from db import get_session
-from models import Video
+from models import Video, Preview
 import os
 from core.logger import get
 log = get(__name__)

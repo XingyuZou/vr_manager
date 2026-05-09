@@ -84,11 +84,4 @@ def equirect_to_rectilinear(
     return cv2.remap(hemisphere, map_x, map_y, cv2.INTER_LINEAR)
 
 
-def pixel_to_angles(px: float, py: float, img_w: int, img_h: int) -> tuple[float, float]:
-    """半球图像素坐标 → (yaw, pitch) 角度。"""
-    yaw = (px / img_w) * 180.0
-    pitch = (py / img_h) * 180.0
-    return yaw, pitch
-
-
 
