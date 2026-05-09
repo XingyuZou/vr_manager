@@ -4,6 +4,8 @@ from flask import Blueprint, jsonify
 from db import get_session
 from models import Video
 import os
+from core.logger import get
+log = get(__name__)
 
 videos_bp = Blueprint("videos", __name__)
 

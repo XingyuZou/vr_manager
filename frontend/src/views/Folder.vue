@@ -10,14 +10,25 @@
       </button>
     </div>
 
-    <div v-if="folder.metadata" class="meta-section">
-      <img v-if="folder.metadata.cover" :src="api.getMetadataUrl(folder.metadata.cover)" class="meta-cover" />
+    <div v-if="folder.metadata || folder.actors?.length" class="meta-section">
+      <img v-if="folder.metadata?.cover" :src="api.getMetadataUrl(folder.metadata.cover)" class="meta-cover" />
       <div class="meta-info">
-        <h3 v-if="folder.metadata.title">{{ folder.metadata.title }}</h3>
-        <p v-if="folder.metadata.studio || folder.metadata.date" class="meta-sub">
+        <h3 v-if="folder.metadata?.title">{{ folder.metadata.title }}</h3>
+        <p v-if="folder.metadata?.studio || folder.metadata?.date" class="meta-sub">
           {{ folder.metadata.studio }} {{ folder.metadata.date }}
         </p>
-        <div v-if="folder.metadata.performers?.length" class="meta-performers">
+        <div v-if="folder.actors?.length" class="meta-performers">
+          <div v-for="a in folder.actors" :key="a.id" class="meta-performer">
+            <img v-if="a.avatar" :src="api.getMetadataUrl(a.avatar)" class="meta-avatar" />
+            <div>
+              <div class="meta-perf-name">{{ a.name }}</div>
+              <div v-if="a.aliases?.length" class="meta-perf-aliases">
+                {{ a.aliases.slice(0, 5).join(' / ') }}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="folder.metadata?.performers?.length" class="meta-performers">
           <div v-for="p in folder.metadata.performers" :key="p.name" class="meta-performer">
             <img v-if="folder.metadata.avatars?.[p.name]"
                  :src="api.getMetadataUrl(folder.metadata.avatars[p.name])" class="meta-avatar" />

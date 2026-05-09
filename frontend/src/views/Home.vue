@@ -31,7 +31,10 @@
             <p v-if="folder.video_code" class="card-code">{{ folder.video_code }}</p>
             <p v-if="folder.scanned">{{ folder.video_count }} 个视频</p>
             <p v-else class="unscanned-hint">点击"生成预览"开始</p>
-            <div v-if="folder.metadata?.performers?.length" class="card-performers">
+            <div v-if="folder.actors?.length" class="card-performers">
+              <span v-for="a in folder.actors" :key="a.id" class="performer-tag">{{ a.name }}</span>
+            </div>
+            <div v-else-if="folder.metadata?.performers?.length" class="card-performers">
               <span v-for="p in folder.metadata.performers" :key="p.name" class="performer-tag">{{ p.name }}</span>
             </div>
           </div>
@@ -88,11 +91,19 @@ const sortedFolders = computed(() => {
   if (q) {
     list = list.filter(f => {
       if (f.name.toLowerCase().includes(q)) return true
+      // 新表 actors
+      if (f.actors?.length) {
+        return f.actors.some(a =>
+          a.name.toLowerCase().includes(q) ||
+          (a.aliases || []).some(al => al.toLowerCase().includes(q))
+        )
+      }
+      // 旧 metadata 兜底
       const meta = f.metadata
       if (!meta?.performers) return false
       return meta.performers.some(p =>
         p.name.toLowerCase().includes(q) ||
-        (p.aliases || []).some(a => a.toLowerCase().includes(q))
+        (p.aliases || []).some(al => al.toLowerCase().includes(q))
       )
     })
   }

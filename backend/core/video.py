@@ -8,6 +8,8 @@ import subprocess
 
 import numpy as np
 import cv2
+from core.logger import get
+log = get(__name__)
 
 
 _video_info_cache: dict[str, dict] = {}
@@ -134,7 +136,7 @@ def stream_frames(filepath: str, interval: float = 2.0,
     """
     info = get_video_info(filepath)
     if info["duration"] == 0:
-        print(f"[Video] Cannot read video info: {filepath}")
+        log.info(f"[Video] Cannot read video info: {filepath}")
         return
 
     fps = 1.0 / interval
@@ -144,14 +146,14 @@ def stream_frames(filepath: str, interval: float = 2.0,
     proc, width, height, err = _decode_with_ffmpeg(filepath, fps, use_gpu=True, scale=detect_size)
     if proc is None:
         if err:
-            print(f"[Video] GPU({codec}): {err[:200]}")
-            print(f"[Video] Falling back to CPU...")
+            log.info(f"[Video] GPU({codec}): {err[:200]}")
+            log.info(f"[Video] Falling back to CPU...")
         proc, width, height, err = _decode_with_ffmpeg(filepath, fps, use_gpu=False, scale=detect_size)
         if proc is None:
-            print(f"[Video] CPU also failed: {err[:200] if err else 'unknown'}")
+            log.error(f"[Video] CPU also failed: {err[:200] if err else 'unknown'}")
             return
     else:
-        print(f"[Video] Stream decode ({codec}): {width}x{height}")
+        log.info(f"[Video] Stream decode ({codec}): {width}x{height}")
 
     raw_frame_size = width * height * 3
     frame_index = 0
@@ -179,9 +181,9 @@ def stream_frames(filepath: str, interval: float = 2.0,
     if frame_index == 0:
         stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
         if stderr:
-            print(f"[Video] No frames decoded. FFmpeg: {stderr[:500]}")
+            log.info(f"[Video] No frames decoded. FFmpeg: {stderr[:500]}")
         else:
-            print(f"[Video] No frames decoded from {filepath}")
+            log.info(f"[Video] No frames decoded from {filepath}")
 
 
 def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size):
@@ -209,7 +211,7 @@ def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size)
     _t_cuvid = _time.perf_counter() - _t0
     if len(raw) >= raw_size:
         if _t_cuvid > 1.0:
-            print(f"[Video]   ts={ts:.0f}s: cuvid ok ({_t_cuvid:.1f}s)")
+            log.info(f"[Video]   ts={ts:.0f}s: cuvid ok ({_t_cuvid:.1f}s)")
         return (np.frombuffer(raw, dtype=np.uint8).reshape((out_h, out_w, 3)), ts)
 
     # cuvid 对非标 HEVC 码流可能失败，去掉 -c:v 让 ffmpeg 自动选解码器重试
@@ -228,9 +230,9 @@ def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size)
             return None
         _t_fallback = _time.perf_counter() - _t0
         if len(raw) >= raw_size:
-            print(f"[Video]   ts={ts:.0f}s: cuvid failed ({_t_cuvid:.2f}s), fallback ok ({_t_fallback:.2f}s)")
+            log.error(f"[Video]   ts={ts:.0f}s: cuvid failed ({_t_cuvid:.2f}s), fallback ok ({_t_fallback:.2f}s)")
             return (np.frombuffer(raw, dtype=np.uint8).reshape((out_h, out_w, 3)), ts)
-        print(f"[Video]   ts={ts:.0f}s: cuvid failed ({_t_cuvid:.2f}s), fallback also failed ({_t_fallback:.2f}s)")
+        log.error(f"[Video]   ts={ts:.0f}s: cuvid failed ({_t_cuvid:.2f}s), fallback also failed ({_t_fallback:.2f}s)")
     return None
 
 
@@ -283,12 +285,12 @@ def extract_frames_at_timestamps(
     # 按 index 排序恢复原始顺序
     results.sort(key=lambda x: x[1])
     _t_total = _time.perf_counter() - _t_total
-    print(f"[Video]   Total {len(timestamps)} frames in {_t_total:.1f}s "
+    log.info(f"[Video]   Total {len(timestamps)} frames in {_t_total:.1f}s "
           f"({_t_total/len(timestamps):.1f}s/frame avg, {max_workers} workers)")
 
     out = results
     if len(out) < len(timestamps):
-        print(f"[Video] Extracted {len(out)}/{len(timestamps)} frames from {os.path.basename(filepath)}")
+        log.info(f"[Video] Extracted {len(out)}/{len(timestamps)} frames from {os.path.basename(filepath)}")
     return out
 
 

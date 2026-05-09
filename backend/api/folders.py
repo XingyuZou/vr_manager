@@ -2,7 +2,7 @@
 
 from flask import Blueprint, jsonify, request
 from db import get_session
-from models import Folder, Video, Preview
+from models import Folder, Video, Preview, Actor, FolderActor
 from core.engine import Engine, ScanCancelled
 from sqlalchemy import func
 import os
@@ -10,6 +10,7 @@ import json
 import shutil
 import queue
 import threading
+import sys
 import time
 import re
 
@@ -182,6 +183,12 @@ def list_folders():
                             meta = json.loads(db_entry.stash_meta)
                         except Exception:
                             pass
+                    actors = [
+                        {"id": fa.actor.uuid, "name": fa.actor.name,
+                         "aliases": json.loads(fa.actor.aliases) if fa.actor.aliases else [],
+                         "avatar": fa.actor.avatar_path}
+                        for fa in db_entry.folder_actors if fa.actor
+                    ]
                     result.append({
                         "id": db_entry.id,
                         "name": db_entry.name,
@@ -192,6 +199,7 @@ def list_folders():
                         "scanned": True,
                         "mtime": mtime,
                         "metadata": meta,
+                        "actors": actors,
                     })
                 else:
                     result.append({
@@ -254,6 +262,12 @@ def get_folder(folder_id):
                 meta = json.loads(folder.stash_meta)
             except Exception:
                 pass
+        actors = [
+            {"id": fa.actor.uuid, "name": fa.actor.name,
+             "aliases": json.loads(fa.actor.aliases) if fa.actor.aliases else [],
+             "avatar": fa.actor.avatar_path}
+            for fa in folder.folder_actors if fa.actor
+        ]
         return jsonify({
             "id": folder.id,
             "name": folder.name,
@@ -261,6 +275,7 @@ def get_folder(folder_id):
             "cover_image": folder.cover_image,
             "videos": videos_data,
             "metadata": meta,
+            "actors": actors,
         })
     finally:
         session.close()
@@ -291,7 +306,7 @@ def delete_folder(folder_id):
         if os.path.isdir(preview_dir):
             shutil.rmtree(preview_dir, ignore_errors=True)
 
-        # 删除封面图（番号唯一，演员头像不删——可能被其他文件夹引用）
+        # 删除封面图
         code = folder.video_code or extract_video_code(folder.name)
         if code:
             meta_dir = os.path.join(os.path.dirname(_engine.preview_dir), "metadata")
@@ -299,8 +314,25 @@ def delete_folder(folder_id):
             if os.path.isfile(cover_file):
                 os.remove(cover_file)
 
-        # 删除数据库记录
+        # 收集受影响的演员 UUID（删关联后检查孤儿）
+        affected_uuids = [fa.actor_uuid for fa in folder.folder_actors]
+
+        # 删除数据库记录（cascade 删 folder_actors）
         session.delete(folder)
+        session.flush()
+
+        # 清理孤儿演员
+        for uuid in affected_uuids:
+            remaining = session.query(FolderActor).filter(
+                FolderActor.actor_uuid == uuid
+            ).count()
+            if remaining == 0:
+                actor = session.query(Actor).get(uuid)
+                if actor:
+                    if actor.avatar_path and os.path.isfile(actor.avatar_path):
+                        os.remove(actor.avatar_path)
+                    session.delete(actor)
+
         session.commit()
 
         return jsonify({"ok": True})
@@ -309,6 +341,8 @@ def delete_folder(folder_id):
 
 
 import uuid
+from core.logger import get
+log = get(__name__)
 
 @folders_bp.route("/folders/<int:folder_id>/scan", methods=["POST"])
 def scan_folder(folder_id):
@@ -407,6 +441,34 @@ def fetch_all_metadata():
     return jsonify({"ok": True, "queued": True})
 
 
+def _sync_actors(folder, metadata: dict, session):
+    """根据 metadata 中的 performers 创建/更新 Actor 和 FolderActor 记录。"""
+    for p in metadata.get("performers") or []:
+        uuid = p.get("id")
+        name = p.get("name", "")
+        if not uuid or not name:
+            continue
+        aliases_json = json.dumps(p.get("aliases", []), ensure_ascii=False)
+        avatar_path = (metadata.get("avatars") or {}).get(uuid, "")
+
+        existing = session.query(Actor).get(uuid)
+        if existing:
+            existing.name = name
+            existing.aliases = aliases_json
+            if avatar_path:
+                existing.avatar_path = avatar_path
+        else:
+            session.add(Actor(uuid=uuid, name=name, aliases=aliases_json,
+                              avatar_path=avatar_path))
+
+        fa = session.query(FolderActor).filter(
+            FolderActor.folder_id == folder.id,
+            FolderActor.actor_uuid == uuid,
+        ).first()
+        if not fa:
+            session.add(FolderActor(folder_id=folder.id, actor_uuid=uuid))
+
+
 def _do_fetch_all_metadata(session):
     """批量拉取所有缺少元数据的文件夹。"""
     from core.stashdb import fetch_scene, clear_cache
@@ -420,9 +482,11 @@ def _do_fetch_all_metadata(session):
             targets.append((f, code))
 
     if not targets:
+        log.info("[FetchAll] No folders need metadata")
         return
 
     total = len(targets)
+    log.info(f"[FetchAll] Starting: {total} folders")
     for i, (folder, code) in enumerate(targets):
         if _cancel_flag:
             break
@@ -430,9 +494,11 @@ def _do_fetch_all_metadata(session):
         _state["current"]["progress"] = f"{i + 1}/{total}: {folder.name}"
         clear_cache()
         fps = [v.filepath for v in folder.videos if os.path.isfile(v.filepath)]
+        log.info(f"[FetchAll] {i+1}/{total}: {code}")
         meta = fetch_scene(code, filepaths=fps)
         if meta:
             folder.stash_meta = json.dumps(meta, ensure_ascii=False)
+            _sync_actors(folder, meta, session)
         session.commit()
         if i < total - 1:
             _time.sleep(2)
@@ -475,6 +541,7 @@ def fetch_metadata(folder_id):
             return jsonify({"error": f"Not found on StashDB: {code}"}), 404
 
         folder.stash_meta = json.dumps(metadata, ensure_ascii=False)
+        _sync_actors(folder, metadata, session)
         session.commit()
         return jsonify({"ok": True, "metadata": metadata})
     finally:
@@ -556,7 +623,7 @@ def _run_scan(folder, session):
                 sv.filename = new_filename
                 new_videos.remove(matched)
                 del new_video_infos[matched]
-                print(f"[Rename] Detected: {old_filename} -> {new_filename}")
+                log.info(f"[Rename] Detected: {old_filename} -> {new_filename}")
             else:
                 session.delete(sv)
         session.commit()
@@ -642,7 +709,7 @@ def _run_scan(folder, session):
             if first_uniform_preview_id is not None and not folder.cover_image:
                 folder.cover_image = str(first_uniform_preview_id)
             session.commit()
-            print(f"[Engine] {os.path.basename(video_path)}: {processed}/{total_videos} done in {time.time() - t0:.1f}s")
+            log.info(f"[Engine] {os.path.basename(video_path)}: {processed}/{total_videos} done in {time.time() - t0:.1f}s")
 
 
 # 启动扫描工作线程

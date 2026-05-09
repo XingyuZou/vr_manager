@@ -9,6 +9,8 @@ from flask import Flask, send_from_directory
 from flask_cors import CORS
 
 import logging
+from core.logger import get
+log = get(__name__)
 from db import get_session, get_engine
 from api.folders import folders_bp
 from api.videos import videos_bp
@@ -29,6 +31,15 @@ def startup_cleanup():
         migrations = [
             "ALTER TABLE folders ADD COLUMN video_code VARCHAR",
             "ALTER TABLE folders ADD COLUMN stash_meta TEXT",
+            ("CREATE TABLE IF NOT EXISTS actors ("
+             "uuid TEXT PRIMARY KEY, "
+             "name TEXT NOT NULL, "
+             "aliases TEXT, "
+             "avatar_path TEXT)"),
+            ("CREATE TABLE IF NOT EXISTS folder_actors ("
+             "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+             "folder_id INTEGER NOT NULL REFERENCES folders(id), "
+             "actor_uuid TEXT NOT NULL REFERENCES actors(uuid))"),
         ]
         for m in migrations:
             try:
@@ -46,14 +57,14 @@ def startup_cleanup():
         stale_videos = session.query(Video).all()
         for v in stale_videos:
             if not os.path.isfile(v.filepath):
-                print(f"[Cleanup] Removing stale video: {v.filepath}")
+                log.info(f"[Cleanup] Removing stale video: {v.filepath}")
                 session.delete(v)
 
         # 清理不存在的文件夹记录
         stale_folders = session.query(Folder).all()
         for f in stale_folders:
             if not os.path.isdir(f.path):
-                print(f"[Cleanup] Removing stale folder: {f.path}")
+                log.info(f"[Cleanup] Removing stale folder: {f.path}")
                 session.delete(f)
 
         # 清理孤立的预览图文件
@@ -74,7 +85,7 @@ def startup_cleanup():
                         sub_path = os.path.join(item_path, sub)
                         if os.path.isdir(sub_path) and sub_path not in known_dirs:
                             import shutil
-                            print(f"[Cleanup] Removing orphan previews: {sub_path}")
+                            log.info(f"[Cleanup] Removing orphan previews: {sub_path}")
                             shutil.rmtree(sub_path, ignore_errors=True)
                     if not os.listdir(item_path):
                         os.rmdir(item_path)
@@ -93,19 +104,44 @@ def startup_cleanup():
                 code = os.path.splitext(fname)[0]
                 if code not in known_codes:
                     orphan = os.path.join(covers_dir, fname)
-                    print(f"[Cleanup] Removing orphan cover: {orphan}")
+                    log.info(f"[Cleanup] Removing orphan cover: {orphan}")
+                    os.remove(orphan)
+
+        # 清理孤儿演员（无任何 FolderActor 关联）
+        from models import Actor, FolderActor
+        from api.folders import extract_video_code as _evc
+        linked = set(r[0] for r in session.query(FolderActor.actor_uuid).distinct().all())
+        orphan_actors = session.query(Actor).filter(Actor.uuid.notin_(linked)).all() if linked else session.query(Actor).all()
+        for a in orphan_actors:
+            if a.avatar_path and os.path.isfile(a.avatar_path):
+                os.remove(a.avatar_path)
+            session.delete(a)
+        if orphan_actors:
+            log.info(f"[Cleanup] Removed {len(orphan_actors)} orphan actors")
+
+        # 清理孤立的演员头像文件
+        avatars_dir = os.path.join(meta_dir, "avatars")
+        if os.path.isdir(avatars_dir):
+            known_uuids = set(a.uuid for a in session.query(Actor).all())
+            for fname in os.listdir(avatars_dir):
+                uuid = os.path.splitext(fname)[0]
+                if uuid not in known_uuids:
+                    orphan = os.path.join(avatars_dir, fname)
+                    log.info(f"[Cleanup] Removing orphan avatar: {orphan}")
                     os.remove(orphan)
 
         session.commit()
-        print("[Cleanup] Startup cleanup completed.")
+        log.info("[Cleanup] Startup cleanup completed.")
     except Exception as e:
-        print(f"[Cleanup] Error during startup cleanup: {e}")
+        log.error(f"[Cleanup] Error during startup cleanup: {e}")
         session.rollback()
     finally:
         session.close()
 
 
 def create_app():
+    from core.logger import setup
+    setup()
     app = Flask(__name__, static_folder="static", static_url_path="")
     CORS(app)
 

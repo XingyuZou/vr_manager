@@ -5,6 +5,8 @@ import struct
 import time
 import urllib.request
 import urllib.error
+from core.logger import get
+log = get(__name__)
 
 # 缓存：进程内避免重复 API 调用
 _cache: dict[str, dict | None] = {}
@@ -23,7 +25,7 @@ def _endpoint():
 def _graphql(query: str, variables: dict) -> dict | None:
     api_key = _api_key()
     if not api_key:
-        print("[StashDB] No API key configured")
+        log.info("[StashDB] No API key configured")
         return None
 
     payload = json.dumps({"query": query, "variables": variables}).encode("utf-8")
@@ -41,10 +43,10 @@ def _graphql(query: str, variables: dict) -> dict | None:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")[:500]
-        print(f"[StashDB] HTTP {e.code}: {body}")
+        log.info(f"[StashDB] HTTP {e.code}: {body}")
         return None
     except Exception as e:
-        print(f"[StashDB] Request failed: {e}")
+        log.error(f"[StashDB] Request failed: {e}")
         return None
 
 
@@ -68,7 +70,7 @@ def _download_image(url: str, save_path: str) -> bool:
                 f.write(resp.read())
         return True
     except Exception as e:
-        print(f"[StashDB] Download failed {url}: {e}")
+        log.error(f"[StashDB] Download failed {url}: {e}")
         return False
 
 
@@ -117,7 +119,7 @@ def _search_by_hash(hashes: list[str]) -> dict | None:
     if result and "data" in result:
         scenes = result["data"].get("queryScenes", {}).get("scenes", [])
         if scenes:
-            print(f"[StashDB] Hash match ({len(hashes)} hashes tried)")
+            log.info(f"[StashDB] Hash match ({len(hashes)} hashes tried)")
             return scenes[0]
     return None
 
@@ -170,11 +172,11 @@ def fetch_scene(code: str, filepaths: list[str] | None = None) -> dict | None:
         method = "code"
 
     if not scene:
-        print(f"[StashDB] No scene found for {code}")
+        log.info(f"[StashDB] No scene found for {code}")
         _cache[cache_key] = None
         return None
 
-    print(f"[StashDB] Found {code} via {method}")
+    log.info(f"[StashDB] Found {code} via {method}")
 
     # --- 构建 metadata ---
     meta_dir = _metadata_dir()
@@ -193,20 +195,20 @@ def fetch_scene(code: str, filepaths: list[str] | None = None) -> dict | None:
     avatars = {}
     for pa in scene.get("performers") or []:
         p = pa.get("performer") or {}
+        uuid = p.get("id", "") or ""
         name = p.get("name", "") or ""
-        if not name:
+        if not uuid or not name:
             continue
         aliases = p.get("aliases") or []
-        performers.append({"name": name, "aliases": aliases})
+        performers.append({"id": uuid, "name": name, "aliases": aliases})
 
         p_images = p.get("images") or []
         if p_images:
             avatar_url = p_images[0].get("url")
             if avatar_url:
-                safe_name = name.replace("/", "_").replace("\\", "_")
-                avatar_path = os.path.join(meta_dir, "avatars", f"{safe_name}.jpg")
+                avatar_path = os.path.join(meta_dir, "avatars", f"{uuid}.jpg")
                 if _download_image(avatar_url, avatar_path):
-                    avatars[name] = avatar_path
+                    avatars[uuid] = avatar_path
 
     metadata = {
         "title": scene.get("title", ""),
@@ -219,7 +221,7 @@ def fetch_scene(code: str, filepaths: list[str] | None = None) -> dict | None:
         "avatars": avatars,
     }
     _cache[cache_key] = metadata
-    print(f"[StashDB] Fetched {code}: {len(performers)} performers, "
+    log.info(f"[StashDB] Fetched {code}: {len(performers)} performers, "
           f"cover={'yes' if cover_local else 'no'}")
     return metadata
 

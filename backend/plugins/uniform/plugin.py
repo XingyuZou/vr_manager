@@ -7,6 +7,8 @@ import numpy as np
 import cv2
 from plugins.base import PreviewPlugin
 from core.candidate import FrameCandidate
+from core.logger import get
+log = get(__name__)
 
 
 class UniformPlugin(PreviewPlugin):

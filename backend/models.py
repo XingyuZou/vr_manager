@@ -13,12 +13,13 @@ class Folder(Base):
     name = Column(String, nullable=False)
     cover_image = Column(String, nullable=True)
     video_code = Column(String, nullable=True)
-    stash_meta = Column(Text, nullable=True)  # JSON: StashDB 元数据
+    stash_meta = Column(Text, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc),
                         onupdate=lambda: datetime.now(timezone.utc))
 
     videos = relationship("Video", back_populates="folder", cascade="all, delete-orphan")
+    folder_actors = relationship("FolderActor", back_populates="folder", cascade="all, delete-orphan")
 
 
 class Video(Base):
@@ -50,3 +51,25 @@ class Preview(Base):
     plugin_name = Column(String, nullable=False)
 
     video = relationship("Video", back_populates="previews")
+
+
+class Actor(Base):
+    __tablename__ = "actors"
+
+    uuid = Column(String, primary_key=True)
+    name = Column(String, nullable=False)
+    aliases = Column(Text, nullable=True)
+    avatar_path = Column(String, nullable=True)
+
+    folder_actors = relationship("FolderActor", back_populates="actor", cascade="all, delete-orphan")
+
+
+class FolderActor(Base):
+    __tablename__ = "folder_actors"
+
+    id = Column(Integer, primary_key=True)
+    folder_id = Column(Integer, ForeignKey("folders.id"), nullable=False)
+    actor_uuid = Column(String, ForeignKey("actors.uuid"), nullable=False)
+
+    folder = relationship("Folder", back_populates="folder_actors")
+    actor = relationship("Actor", back_populates="folder_actors")

@@ -11,6 +11,8 @@ from core.candidate import FrameCandidate
 from core.video import extract_frames_at_timestamps, get_video_info, get_keyframe_timestamps, pick_evenly
 from core.lr180 import split_lr180, equirect_to_rectilinear
 from plugins.base import PreviewPlugin
+from core.logger import get
+log = get(__name__)
 
 
 class ScanCancelled(Exception):
@@ -74,9 +76,9 @@ class Engine:
                         "config": self.config,
                     })
                     self.plugins.append(plugin)
-                    print(f"[Engine] Loaded plugin: {plugin.display_name} (v{plugin.version})")
+                    log.info(f"[Engine] Loaded plugin: {plugin.display_name} (v{plugin.version})")
 
-        print(f"[Engine] {len(self.plugins)} plugins loaded, quotas: {quotas}")
+        log.info(f"[Engine] {len(self.plugins)} plugins loaded, quotas: {quotas}")
 
     def scan_folder(self, folder_path: str) -> list[str]:
         """扫描文件夹，返回视频文件列表。"""
@@ -96,7 +98,7 @@ class Engine:
         info = get_video_info(video_path)
         duration = info["duration"]
         if duration <= 0:
-            print(f"[Engine] Cannot get duration for: {video_path}")
+            log.info(f"[Engine] Cannot get duration for: {video_path}")
             return []
 
         total = self.config.get("preview", {}).get("total", 10)
@@ -127,7 +129,7 @@ class Engine:
                 frame_index=i, timestamp=ts,
                 yaw=90.0, pitch=90.0, fov=default_fov,
             ))
-        print(f"[Engine] {os.path.basename(video_path)}: "
+        log.info(f"[Engine] {os.path.basename(video_path)}: "
               f"{total} candidates @ keyframes")
         return candidates
 
@@ -148,11 +150,11 @@ class Engine:
         timestamps = sorted(set(c.timestamp for c in candidates))
         name = os.path.basename(video_path)
         _t0 = _time.perf_counter()
-        print(f"[Engine]   Extracting {len(timestamps)} frames from {name}...")
+        log.info(f"[Engine]   Extracting {len(timestamps)} frames from {name}...")
         ts_to_frame = {}
         frames = extract_frames_at_timestamps(video_path, timestamps, detect_size=None)
         _t_extract = _time.perf_counter() - _t0
-        print(f"[Engine]   Extracted {len(frames)} frames in {_t_extract:.1f}s")
+        log.info(f"[Engine]   Extracted {len(frames)} frames in {_t_extract:.1f}s")
         for frame, _, ts in frames:
             ts_to_frame[ts] = frame
 
@@ -193,7 +195,7 @@ class Engine:
 
         n = len(results)
         _t_total = _time.perf_counter() - _t_total
-        print(f"[Engine]   Render done: extract={_t_extract:.1f}s, "
+        log.info(f"[Engine]   Render done: extract={_t_extract:.1f}s, "
               f"remap={_t_remap:.1f}s ({_t_remap/n*1000:.0f}ms/frame), "
               f"imwrite={_t_write:.1f}s ({_t_write/n*1000:.0f}ms/frame), "
               f"total={_t_total:.1f}s")
@@ -223,7 +225,7 @@ class Engine:
         processed = 0
         for vf in video_files:
             if self._is_cancelled():
-                print(f"[Engine] Scan cancelled")
+                log.info(f"[Engine] Scan cancelled")
                 raise ScanCancelled()
             try:
                 self._update_phase("uniform", f"{processed + 1}/{len(video_files)}")
@@ -233,7 +235,7 @@ class Engine:
             except ScanCancelled:
                 raise
             except Exception as e:
-                print(f"[Engine] Error processing {vf}: {e}")
+                log.error(f"[Engine] Error processing {vf}: {e}")
 
         return all_results
 

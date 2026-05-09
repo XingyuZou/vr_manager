@@ -3,6 +3,8 @@
 import os
 import yaml
 import copy
+from core.logger import get
+log = get(__name__)
 
 _config = None
 

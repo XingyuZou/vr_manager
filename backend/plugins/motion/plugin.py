@@ -7,6 +7,8 @@ import cv2
 import numpy as np
 from plugins.base import PreviewPlugin
 from core.candidate import FrameCandidate
+from core.logger import get
+log = get(__name__)
 
 
 class MotionPlugin(PreviewPlugin):
