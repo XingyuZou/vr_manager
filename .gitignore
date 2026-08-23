@@ -42,3 +42,7 @@ tests/ffmpeg_debug_*
 
 # User config
 backend/config.yaml
+
+# Temporary scripts / backups
+_selftest/
+backend/backups/
