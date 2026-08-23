@@ -16,6 +16,7 @@ gpu:
   enabled: true
 sample:
   density: 1.0
+  max_workers: 2
 detect_width: 2048
 detect_height: 1024
 stashdb:

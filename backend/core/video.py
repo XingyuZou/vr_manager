@@ -24,8 +24,17 @@ def get_video_info(filepath: str) -> dict:
         "-show_format", "-show_streams", filepath
     ]
     import json
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    info = json.loads(result.stdout)
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        info = json.loads(result.stdout)
+    except FileNotFoundError:
+        log.error(f"[Video] ffprobe not found in PATH — 无法读取视频信息: {filepath}\n"
+                  f"请安装 ffmpeg 并确保 ffprobe 可执行（如 winget install Gyan.FFmpeg）")
+        info = {}
+    except json.JSONDecodeError:
+        log.error(f"[Video] ffprobe 输出解析失败（视频文件可能损坏或不可访问）: {filepath}\n"
+                  f"stderr: {getattr(result, 'stderr', '')[:500]}")
+        info = {}
 
     video_stream = None
     for s in info.get("streams", []):
@@ -139,7 +148,12 @@ def _seek_single_frame(filepath, ts, cuvid, out_w, out_h, raw_size, detect_size)
     args += ["-vframes", "1", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
 
     try:
-        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except FileNotFoundError:
+            log.error(f"[Video] ffmpeg not found in PATH — 无法抽帧: {filepath}\n"
+                      f"请安装 ffmpeg 并确保可执行（如 winget install Gyan.FFmpeg）")
+            return None
         raw = proc.stdout.read(raw_size)
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
@@ -203,8 +217,15 @@ def extract_frames_at_timestamps(
 
     import time as _time
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    # cuvid 解码器可并行 2-3 路，留出 I/O 重叠空间
-    max_workers = 4 if cuvid else 6
+    # 机械盘/低速 NAS：并发随机 seek 会加剧盘片寻道抖动，降低并发更友好。
+    # 可通过 config.yaml 的 sample.max_workers 调整（默认 2）。
+    try:
+        from config import get_config as _get_config
+        max_workers = int(_get_config().get("sample", {}).get("max_workers", 2) or 2)
+    except Exception:
+        max_workers = 2
+    if max_workers < 1:
+        max_workers = 1
 
     _t_total = _time.perf_counter()
     results = []
@@ -377,7 +398,11 @@ def get_keyframe_timestamps(filepath: str) -> list[float]:
         "-of", "csv=p=0",
         filepath
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        log.error(f"[Video] ffprobe not found in PATH — 无法获取关键帧: {filepath}")
+        return []
     timestamps = []
     for line in result.stdout.strip().split("\n"):
         parts = line.split(",")

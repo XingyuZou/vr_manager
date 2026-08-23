@@ -132,9 +132,15 @@ class Engine:
         return candidates
 
     def render_previews(
-        self, video_path: str, candidates: list[FrameCandidate], output_dir: str
+        self, video_path: str, candidates: list[FrameCandidate], output_dir: str,
+        video_type: str = "lr180",
     ) -> list[dict]:
-        """批量提取全分辨率帧 + 按各自 yaw/pitch/fov 渲染平面图。"""
+        """批量提取全分辨率帧 + 按各自 yaw/pitch/fov 渲染平面图。
+
+        video_type:
+          - "lr180": 取左眼半球 → equirect 投影
+          - "2d": 全帧直接缩放（普通视频）
+        """
         import time as _time
         _t_total = _time.perf_counter()
         os.makedirs(output_dir, exist_ok=True)
@@ -164,14 +170,18 @@ class Engine:
             if full_frame is None:
                 continue
             _t2 = _time.perf_counter()
-            hemisphere = split_lr180(full_frame)
-            flat = equirect_to_rectilinear(
-                hemisphere,
-                out_size=out_size,
-                yaw=c.yaw,
-                pitch=c.pitch,
-                fov=c.fov,
-            )
+            if video_type == "2d":
+                # 2D 视频：全帧直接缩放，跳过投影变换
+                flat = cv2.resize(full_frame, out_size, interpolation=cv2.INTER_AREA)
+            else:
+                hemisphere = split_lr180(full_frame)
+                flat = equirect_to_rectilinear(
+                    hemisphere,
+                    out_size=out_size,
+                    yaw=c.yaw,
+                    pitch=c.pitch,
+                    fov=c.fov,
+                )
             _t_remap += _time.perf_counter() - _t2
             filename = f"{c.type}_{i:02d}_t{c.timestamp:.0f}s.jpg"
             image_path = os.path.join(output_dir, filename)
