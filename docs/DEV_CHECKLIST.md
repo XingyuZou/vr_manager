@@ -65,6 +65,12 @@
 - 预览目录名不要用固定 60 字符阈值（会把没超长的正常名字也截断），用 `_preview_component(filename, prefix_len)` 按实际长度动态判断
 - 所有构造预览路径的地方（扫描/清理/重命名/启动清理/移动）**统一走 helper**，防各自算不一致
 
+### 6. 新增缓存/数据目录（踩坑教训）
+- 若新增派生目录（如缩略图缓存 `previews/.thumbs`），**必须检查 `app.py` 的 `startup_cleanup` 是否会把该目录当孤儿删掉**——需要显式加入 `keep` 集合 + 空目录清理时跳过，否则重启即被误删。
+
+### 7. 变量声明顺序（踩坑教训）
+- `watch(ref, fn, { immediate: true })` 会在 setup 里**立即执行** `fn`；回调里依赖的 ref（如 `editMode`）必须**先声明**，否则 `undefined.value` 抛 `TypeError` → 组件挂载失败。
+
 ---
 
 ## 三、交付前最后确认
