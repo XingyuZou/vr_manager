@@ -1,0 +1,31 @@
+# 统一换行符：文本文件提交时存 LF，检出时按平台（配合 core.autocrlf=input）
+* text=auto
+
+# Windows 批处理/脚本需要 CRLF，否则可能出错
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 明确文本格式（用 LF 即可）
+*.py text eol=lf
+*.js text eol=lf
+*.vue text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+
+# 二进制资源不转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.db binary
+*.db-wal binary
+*.db-shm binary
+*.mov binary
+*.mp4 binary
+*.ico binary
