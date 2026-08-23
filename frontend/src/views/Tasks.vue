@@ -29,6 +29,7 @@
         <span class="task-name">{{ h.name }}</span>
         <span class="task-status">{{ statusLabel(h.status) }}</span>
         <span class="task-time">{{ h.time }}</span>
+        <span v-if="h.status === 'error' && h.error" class="task-error" :title="h.error">{{ h.error }}</span>
       </div>
     </div>
 
@@ -83,6 +84,7 @@ h3 { font-size: 14px; color: #888; margin-bottom: 8px; }
 .btn-cancel:hover { background: #d32f2f; }
 .task-type, .task-time { color: #666; font-size: 12px; }
 .task-status { font-size: 13px; }
+.task-error { color: #ef5350; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
 .task-item.done .task-status { color: #66bb6a; }
 .task-item.error .task-status { color: #ef5350; }
 .task-item.cancelled .task-status { color: #ff9800; }

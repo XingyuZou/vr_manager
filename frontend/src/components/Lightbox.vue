@@ -28,7 +28,7 @@
           <button class="btn btn-cover" :class="{ done: coverDone }" :disabled="coverLoading" @click="setAsCover">
             {{ coverDone ? '已设置 ✓' : coverLoading ? '...' : '设为封面' }}
           </button>
-          <button class="btn btn-edit" @click="enterEditMode">✎ 调整视角</button>
+          <button v-if="videoType !== '2d'" class="btn btn-edit" @click="enterEditMode">✎ 调整视角</button>
         </template>
 
         <template v-else>
@@ -69,6 +69,7 @@ const props = defineProps({
   preview: Object,
   allPreviews: Array,
   folderId: Number,
+  videoType: { type: String, default: 'lr180' },
 })
 
 const emit = defineEmits(['close', 'navigate', 'coverSet'])
@@ -101,6 +102,21 @@ const editMode = ref(false)
 const loadingHemi = ref(false)
 const threeCanvas = ref(null)
 const sensitivity = 0.15
+
+// 预加载相邻预览图，切换时更快（只预加载非编辑态的原图）。
+// 必须在 editMode 声明之后，因为 preloadNeighbors 依赖 editMode；watch immediate 会立即执行。
+function preloadNeighbors() {
+  if (editMode.value) return
+  const idx = currentIndex.value
+  if (idx < 0) return
+  const neighbors = [idx - 1, idx + 1].filter(i => i >= 0 && i < props.allPreviews.length)
+  for (const i of neighbors) {
+    const url = api.getPreviewUrl(props.allPreviews[i].id)
+    const im = new Image()
+    im.src = url
+  }
+}
+watch(imageUrl, preloadNeighbors, { immediate: true })
 
 const currentYaw = ref(props.preview.yaw || 90)
 const currentPitch = ref(props.preview.pitch || 90)

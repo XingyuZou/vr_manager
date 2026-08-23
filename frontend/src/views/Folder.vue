@@ -1,13 +1,31 @@
 <template>
   <div>
     <div class="toolbar">
-      <button class="back-btn" @click="$router.push('/')">← 返回</button>
+      <button class="back-btn" @click="goBack">← 返回</button>
       <h2>{{ folder.name }}</h2>
+      <span v-if="folder.rel_path" class="folder-rel-path" :title="folder.path">{{ folder.rel_path }}</span>
       <span v-if="folder.video_code" class="video-code">{{ folder.video_code }}</span>
+
+      <div class="type-selector">
+        <select v-model="videoTypeSelect" class="type-select" @change="setVideoType">
+          <option :value="null">自动检测</option>
+          <option value="lr180">LR180</option>
+          <option value="2d">2D</option>
+        </select>
+        <span v-if="folder.video_type && !folder.video_type_manual" class="type-auto-hint">
+          自动（{{ folder.video_type === 'lr180' ? 'LR180' : '2D' }}）
+        </span>
+      </div>
 
       <button class="btn" @click="scan" :disabled="scanning">
         {{ scanning ? '处理中...' : '重新扫描' }}
       </button>
+      <button class="btn btn-secondary" @click="openMove">移动到</button>
+    </div>
+
+    <div v-if="folder.subdirs?.length" class="subdirs-bar">
+      <span class="subdirs-label">子文件夹</span>
+      <a v-for="s in folder.subdirs" :key="s" class="subdir-chip" @click="openSubdir(s)">{{ s }}</a>
     </div>
 
     <div v-if="folder.metadata || folder.actors?.length" class="meta-section">
@@ -60,11 +78,20 @@
           <div v-for="preview in video.previews" :key="preview.id" class="preview-thumb"
                @click="openLightbox(video, preview)">
             <img :src="getPreviewUrl(preview.id)" loading="lazy" />
-            <button class="btn-thumb-cover" :class="{ done: coverDoneId === preview.id }"
-                    :disabled="coverLoadingId === preview.id"
-                    @click.stop="setCoverFromThumb(preview)">
-              {{ coverDoneId === preview.id ? '已设置 ✓' : coverLoadingId === preview.id ? '...' : '设为封面' }}
-            </button>
+            <div class="thumb-actions">
+              <button class="btn-thumb-cover" :class="{ done: coverDoneId === preview.id }"
+                      :disabled="coverLoadingId === preview.id"
+                      :title="coverDoneId === preview.id ? '已设为封面 ✓' : '设为封面'"
+                      @click.stop="setCoverFromThumb(preview)">
+                {{ coverDoneId === preview.id ? '✓' : coverLoadingId === preview.id ? '…' : '★' }}
+              </button>
+              <button class="btn-thumb-folder" :class="{ done: folderThumbDoneId === preview.id }"
+                      :disabled="folderThumbLoadingId === preview.id"
+                      :title="folderThumbDoneId === preview.id ? '已设文件夹缩略图 ✓' : '设为文件夹缩略图'"
+                      @click.stop="openDirThumbDialog(preview)">
+                {{ folderThumbDoneId === preview.id ? '✓' : folderThumbLoadingId === preview.id ? '…' : '📥' }}
+              </button>
+            </div>
             <span class="preview-label">{{ preview.type }}</span>
           </div>
           <div v-if="!video.previews || video.previews.length === 0" class="no-previews">
@@ -77,23 +104,34 @@
 
     <Lightbox v-if="lightboxVideo" :video="lightboxVideo" :preview="lightboxPreview"
       :allPreviews="lightboxVideo.previews" :folderId="folder.id"
+      :videoType="folder.video_type || 'lr180'"
       @close="lightboxVideo = null; lightboxPreview = null"
       @navigate="navigateLightbox" @coverSet="onCoverSet" />
 
     <ConfirmDialog v-if="deleteTarget" :title="`删除 ${deleteTarget.filename}`"
       message="将永久删除 NAS 上的源文件及预览图，不可恢复。"
       @confirm="doDeleteVideo" @cancel="deleteTarget = null" />
+
+    <MoveDialog v-if="moveTarget" :folderId="folder.id" :folderName="folder.name"
+      @close="moveTarget = false" @moved="onMoved" />
+
+    <DirThumbDialog v-if="dirThumbPreviewId" :previewId="dirThumbPreviewId"
+      @close="dirThumbPreviewId = null" @set="onFolderThumbSet" />
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { api } from '../api/index.js'
 import Lightbox from '../components/Lightbox.vue'
+import DirThumbDialog from '../components/DirThumbDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import MoveDialog from '../components/MoveDialog.vue'
 import { formatDuration } from '../utils/format.js'
 
 const props = defineProps({ id: String })
+const router = useRouter()
 const folder = ref({ name: '', videos: [] })
 const previewVersion = ref(0)
 
@@ -102,22 +140,43 @@ function onCoverSet() {
   loadFolder()
 }
 const scanning = ref(false)
+const moveTarget = ref(false)
 const expandedVideos = ref(new Set())
 const lightboxVideo = ref(null)
 const lightboxPreview = ref(null)
 const deleteTarget = ref(null)
 const coverLoadingId = ref(null)
 const coverDoneId = ref(null)
+const folderThumbLoadingId = ref(null)
+const folderThumbDoneId = ref(null)
+const dirThumbPreviewId = ref(null)
+const videoTypeSelect = ref(null)
 
 onMounted(async () => {
   await loadFolder()
-  folder.value.videos?.forEach(v => {
-    if (v.preview_count) expandedVideos.value.add(v.id)
-  })
+  // 只默认展开第一个有预览的视频，避免一次性并发加载全部预览缩略图（多视频时量大，看图会卡）
+  const first = folder.value.videos?.find(v => v.preview_count)
+  if (first) expandedVideos.value.add(first.id)
 })
 
 async function loadFolder() {
-  try { folder.value = await api.getFolder(props.id) } catch (e) { console.error(e) }
+  try {
+    folder.value = await api.getFolder(props.id)
+    // 自动检测模式下下拉显示"自动"，手动模式显示用户指定值
+    videoTypeSelect.value = folder.value.video_type_manual ? folder.value.video_type : null
+  } catch (e) { console.error(e) }
+}
+
+async function setVideoType() {
+  try {
+    const res = await api.setVideoType(folder.value.id, videoTypeSelect.value)
+    folder.value.video_type = res.video_type
+    folder.value.video_type_manual = res.video_type_manual
+    videoTypeSelect.value = res.video_type_manual ? res.video_type : null
+  } catch (e) {
+    alert('设置视频类型失败: ' + e.message)
+    videoTypeSelect.value = folder.value.video_type_manual ? folder.value.video_type : null
+  }
 }
 
 async function scan() {
@@ -129,6 +188,32 @@ async function scan() {
   finally { scanning.value = false }
 }
 
+function openMove() {
+  moveTarget.value = true
+}
+
+function onMoved() {
+  // 移动成功后返回首页/刷新，让新位置生效
+  router.push('/')
+}
+
+function goBack() {
+  const rel = folder.value.rel_path || ''
+  if (rel) {
+    const parts = rel.split('/')
+    parts.pop()               // 去掉自身，得到它所在目录
+    const parent = parts.join('/')
+    router.push({ path: '/', query: { dir: parent } })
+  } else {
+    router.push({ path: '/' })
+  }
+}
+
+function openSubdir(name) {
+  const base = folder.value.rel_path || ''
+  router.push({ path: '/', query: { dir: base ? `${base}/${name}` : name } })
+}
+
 function toggleVideo(video) {
   if (expandedVideos.value.has(video.id)) {
     expandedVideos.value.delete(video.id)
@@ -138,7 +223,7 @@ function toggleVideo(video) {
 }
 
 function getPreviewUrl(id) {
-  const base = api.getPreviewUrl(id)
+  const base = api.getThumbnailUrl(id)   // 预览网格用缩略图（省流量），详情大图走 Lightbox 原图
   return previewVersion.value ? `${base}?v=${previewVersion.value}` : base
 }
 
@@ -158,6 +243,23 @@ function formatSize(bytes) {
   if (!bytes) return ''
   const gb = bytes / (1024 * 1024 * 1024)
   return gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${(bytes / (1024 * 1024)).toFixed(0)} MB`
+}
+
+// 打开文件夹选择器，为所选文件夹设置缩略图（用当前这张预览图）
+function openDirThumbDialog(preview) {
+  dirThumbPreviewId.value = preview.id
+}
+
+function onFolderThumbSet() {
+  // 对话框已设置成功，重置按钮状态
+  if (dirThumbPreviewId.value) {
+    folderThumbDoneId.value = dirThumbPreviewId.value
+    setTimeout(() => {
+      folderThumbDoneId.value = null
+    }, 1500)
+  }
+  dirThumbPreviewId.value = null
+  loadFolder()
 }
 
 async function setCoverFromThumb(preview) {
@@ -196,10 +298,19 @@ async function doDeleteVideo() {
 .meta-perf-aliases { font-size: 11px; color: #666; margin-top: 2px; }
 .toolbar { display: flex; align-items: center; gap: 16px; position: sticky; top: 48px; z-index: 50; background: #0f0f0f; padding-bottom: 12px; margin-bottom: 16px; }
 .toolbar h2 { font-size: 20px; flex: 1; }
+.folder-rel-path { font-size: 12px; color: #666; font-family: monospace; white-space: nowrap; }
+.subdirs-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.subdirs-label { font-size: 12px; color: #888; }
+.subdir-chip { padding: 4px 12px; background: #1a1a1a; border: 1px solid #444; border-radius: 6px; color: #4fc3f7; font-size: 12px; cursor: pointer; text-decoration: none; }
+.subdir-chip:hover { border-color: #4fc3f7; }
 .back-btn { background: none; border: 1px solid #444; color: #ccc; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 14px; }
 .back-btn:hover { border-color: #888; color: #fff; }
 .btn { padding: 8px 20px; background: #4fc3f7; color: #000; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.type-selector { display: flex; align-items: center; gap: 6px; }
+.type-select { padding: 6px 10px; background: #1a1a1a; color: #ccc; border: 1px solid #444; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.type-select:focus { outline: none; border-color: #4fc3f7; }
+.type-auto-hint { font-size: 11px; color: #888; white-space: nowrap; }
 .video-list { display: flex; flex-direction: column; gap: 8px; }
 .video-item { border: 1px solid #2a2a2a; border-radius: 8px; overflow: hidden; background: #1a1a1a; }
 .video-header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; user-select: none; }
@@ -218,11 +329,13 @@ async function doDeleteVideo() {
 .video-code { font-size: 13px; color: #888; background: #222; padding: 2px 10px; border-radius: 4px; font-family: monospace; }
 
 .no-previews { width: 100%; color: #666; font-size: 13px; padding: 20px 0; text-align: center; }
-.btn-thumb-cover { position: absolute; top: 4px; right: 4px; padding: 2px 8px; background: rgba(0,0,0,0.7); color: #4fc3f7; border: 1px solid rgba(79,195,247,0.4); border-radius: 4px; cursor: pointer; font-size: 10px; opacity: 0; transition: opacity 0.2s; }
-.preview-thumb:hover .btn-thumb-cover { opacity: 1; }
-.btn-thumb-cover:hover { background: #4fc3f7; color: #000; }
-.btn-thumb-cover:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-thumb-cover.done { background: rgba(46,125,50,0.8); color: #a5d6a7; border-color: #2e7d32; }
+.preview-thumb { position: relative; }
+.thumb-actions { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.2s; z-index: 2; }
+.preview-thumb:hover .thumb-actions { opacity: 1; }
+.btn-thumb-cover, .btn-thumb-folder { width: 24px; height: 22px; display: flex; align-items: center; justify-content: center; padding: 0; background: rgba(0,0,0,0.75); color: #4fc3f7; border: 1px solid rgba(79,195,247,0.4); border-radius: 4px; cursor: pointer; font-size: 12px; line-height: 1; }
+.btn-thumb-cover:hover, .btn-thumb-folder:hover { background: #4fc3f7; color: #000; }
+.btn-thumb-cover:disabled, .btn-thumb-folder:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-thumb-cover.done, .btn-thumb-folder.done { background: rgba(46,125,50,0.8); color: #a5d6a7; border-color: #2e7d32; }
 .btn-delete-video { margin-top: 8px; padding: 6px 16px; background: none; border: 1px solid #f44336; color: #f44336; border-radius: 6px; cursor: pointer; font-size: 12px; }
 .btn-delete-video:hover { background: #f44336; color: #fff; }
 </style>

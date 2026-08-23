@@ -31,6 +31,8 @@ def startup_cleanup():
         migrations = [
             "ALTER TABLE folders ADD COLUMN video_code VARCHAR",
             "ALTER TABLE folders ADD COLUMN stash_meta TEXT",
+            "ALTER TABLE folders ADD COLUMN video_type VARCHAR",
+            "ALTER TABLE folders ADD COLUMN video_type_manual BOOLEAN",
             ("CREATE TABLE IF NOT EXISTS actors ("
              "uuid TEXT PRIMARY KEY, "
              "name TEXT NOT NULL, "
@@ -40,6 +42,10 @@ def startup_cleanup():
              "id INTEGER PRIMARY KEY AUTOINCREMENT, "
              "folder_id INTEGER NOT NULL REFERENCES folders(id), "
              "actor_uuid TEXT NOT NULL REFERENCES actors(uuid))"),
+            ("CREATE TABLE IF NOT EXISTS dir_covers ("
+              "path TEXT PRIMARY KEY, "
+              "cover_preview_id INTEGER NOT NULL, "
+              "updated_at DATETIME)"),
         ]
         for m in migrations:
             try:
@@ -67,28 +73,55 @@ def startup_cleanup():
                 log.info(f"[Cleanup] Removing stale folder: {f.path}")
                 session.delete(f)
 
-        # 清理孤立的预览图文件
+        # 清理孤立的预览图文件（递归，支持多级文件夹）
         preview_dir = config["paths"]["preview_dir"]
         if os.path.isdir(preview_dir):
+            from api.folders import _rel_of_folder, _preview_component
+            preview_dir_norm = os.path.normpath(preview_dir)
             known_dirs = set()
             for folder in session.query(Folder).all():
+                rel = _rel_of_folder(folder)
                 for video in folder.videos:
-                    known_dirs.add(
-                        os.path.join(preview_dir, folder.name,
-                                     os.path.splitext(video.filename)[0])
-                    )
+                    known_dirs.add(os.path.normpath(
+                        os.path.join(preview_dir, rel,
+                                     _preview_component(video.filename,
+                                                        len(os.path.join(preview_dir, rel))))
+                    ))
 
-            for item in os.listdir(preview_dir):
-                item_path = os.path.join(preview_dir, item)
-                if os.path.isdir(item_path):
-                    for sub in os.listdir(item_path):
-                        sub_path = os.path.join(item_path, sub)
-                        if os.path.isdir(sub_path) and sub_path not in known_dirs:
-                            import shutil
-                            log.info(f"[Cleanup] Removing orphan previews: {sub_path}")
-                            shutil.rmtree(sub_path, ignore_errors=True)
-                    if not os.listdir(item_path):
-                        os.rmdir(item_path)
+            # 保留已知目录及其所有祖先
+            keep = set(known_dirs)
+            for k in known_dirs:
+                p = os.path.dirname(k)
+                while p and p != preview_dir_norm:
+                    keep.add(p)
+                    p = os.path.dirname(p)
+
+            # 缩略图缓存目录（.thumbs）必须保留，不能当孤儿预览清理
+            thumbs_dir = os.path.join(preview_dir_norm, ".thumbs")
+            if os.path.isdir(thumbs_dir):
+                keep.add(os.path.normpath(thumbs_dir))
+
+            all_dirs = []
+            for dirpath, _dirnames, _filenames in os.walk(preview_dir):
+                all_dirs.append(os.path.normpath(dirpath))
+
+            # 从深到浅删除未知目录
+            import shutil
+            for d in sorted(all_dirs, key=lambda x: x.count(os.sep), reverse=True):
+                if d == preview_dir_norm or d in keep:
+                    continue
+                log.info(f"[Cleanup] Removing orphan previews: {d}")
+                shutil.rmtree(d, ignore_errors=True)
+
+            # 清理被删空后残留的空目录
+            for dirpath, _dirnames, _filenames in os.walk(preview_dir, topdown=False):
+                try:
+                    if dirpath != preview_dir_norm and os.path.basename(dirpath) == ".thumbs":
+                        continue
+                    if dirpath != preview_dir_norm and not os.listdir(dirpath):
+                        os.rmdir(dirpath)
+                except OSError:
+                    pass
 
         # 清理孤立的 metadata 封面（无对应文件夹的番号封面）
         from api.folders import extract_video_code

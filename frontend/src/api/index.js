@@ -14,17 +14,38 @@ async function request(url, options = {}) {
 
 export const api = {
   // Folders
-  getFolders: () => request('/folders'),
+  getFolders: (dir) => request('/folders' + (dir ? `?dir=${encodeURIComponent(dir)}` : '')),
   getFolder: (id) => request(`/folders/${id}`),
   deleteFolder: (id) => request(`/folders/${id}`, { method: 'DELETE' }),
   scanFolder: (id) => request(`/folders/${id}/scan`, { method: 'POST' }),
   scanFolderByName: (name) => request('/folders/scan', { method: 'POST', body: JSON.stringify({ name }) }),
+  scanFolderByPath: (path) => request('/folders/scan', { method: 'POST', body: JSON.stringify({ path }) }),
   scanAll: () => request('/folders/scan-all', { method: 'POST' }),
   setCover: (id, coverImage) => request(`/folders/${id}/cover`, {
     method: 'PUT',
     body: JSON.stringify({ cover_image: coverImage }),
   }),
+  // 目录封面（分类/演员目录 kind=dir 手动配的封面）
+  getDirCover: (path) => request('/dir-cover' + (path ? `?path=${encodeURIComponent(path)}` : '')),
+  setDirCover: (path, coverPreviewId) => request('/dir-cover', {
+    method: 'PUT',
+    body: JSON.stringify({ path, cover_preview_id: coverPreviewId }),
+  }),
+  deleteDirCover: (path) => request('/dir-cover' + (path ? `?path=${encodeURIComponent(path)}` : ''), { method: 'DELETE' }),
+  getDirCoverUrl: (coverPreviewId) => coverPreviewId ? `${BASE}/previews/${coverPreviewId}/thumbnail` : '',
   clearPreviews: (id) => request(`/folders/${id}/clear-previews`, { method: 'POST' }),
+  setVideoType: (id, type) => request(`/folders/${id}/video-type`, {
+    method: 'PUT',
+    body: JSON.stringify({ video_type: type }),
+  }),
+  moveFolder: (id, target) => request(`/folders/${id}/move`, {
+    method: 'POST',
+    body: JSON.stringify({ target }),
+  }),
+  moveFoldersBatch: (ids, target) => request('/folders/move-batch', {
+    method: 'POST',
+    body: JSON.stringify({ folder_ids: ids, target }),
+  }),
   fetchMetadata: (id) => request(`/folders/${id}/fetch-metadata`, { method: 'POST' }),
   fetchAllMetadata: () => request('/folders/fetch-all-metadata', { method: 'POST' }),
   getMetadataUrl: (localPath) => {
@@ -39,7 +60,8 @@ export const api = {
   deleteVideo: (id) => request(`/videos/${id}`, { method: 'DELETE' }),
 
   // Previews
-  getPreviewUrl: (id) => `${BASE}/previews/${id}/image`,
+  getPreviewUrl: (id) => `${BASE}/previews/${id}/image`,   // 原图（详情/大图/预览编辑）
+  getThumbnailUrl: (id) => `${BASE}/previews/${id}/thumbnail`, // 缩略图（列表/封面）
   getHemisphereUrl: (id) => `${BASE}/previews/${id}/hemisphere`,
   reRenderPreview: (id, params) => request(`/previews/${id}/re-render`, {
     method: 'POST',
@@ -47,8 +69,8 @@ export const api = {
   }),
   getCoverUrl: (coverImage) => {
     if (!coverImage) return ''
-    // cover_image 是 preview ID 数字，直接构造 URL
-    return `${BASE}/previews/${coverImage}/image`
+    // cover_image 是 preview ID 数字，列表/封面用缩略图（小图，快）
+    return `${BASE}/previews/${coverImage}/thumbnail`
   },
 
   // Scan status

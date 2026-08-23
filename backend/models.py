@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text, Boolean
 from sqlalchemy.orm import declarative_base, relationship
 from datetime import datetime, timezone
 
@@ -14,6 +14,8 @@ class Folder(Base):
     cover_image = Column(String, nullable=True)
     video_code = Column(String, nullable=True)
     stash_meta = Column(Text, nullable=True)
+    video_type = Column(String, nullable=True)  # lr180 / 2d / None=自动检测
+    video_type_manual = Column(Boolean, default=False)  # True=用户手动指定
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc),
                         onupdate=lambda: datetime.now(timezone.utc))
